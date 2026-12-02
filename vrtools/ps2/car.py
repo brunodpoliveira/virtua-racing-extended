@@ -1,7 +1,8 @@
 """One of the disc's five cars, read for the arcade conversion (cars stage 1; the cars' PS2 recon = [P], a document that is not published).
 
 A car's files ([P] §1.1): `DATA/CAR/CAR0N.PAC` holds the player's body `car0N.bin`, the driver's-view body `car0N_Dr.bin`, the tail
-lamps `car0Ntl.bin` (a real picture, `car0Ntl.TM2`), the four wheels `car0N_fl/_fr/_rl/_rr.bin` (each in its hub's own frame, the
+lamps' glow `car0Ntl.bin` (a real picture, `car0Ntl.TM2`: the brake glow, a soft sprite the PS2 fades in by vertex alpha with the
+brake, not a body part; read and checked here, not drawn by the conversion), the four wheels `car0N_fl/_fr/_rl/_rr.bin` (each in its hub's own frame, the
 tyre picture `Form_t.tm2`) and the nine colour schemes `Form00..07, 0e` (`FormEx..` for car 4); `DATA/CAR/CARE0N.PAC` the opponents'
 models (`elodb0N.bin`, the lighter, wheels included) and their own nine schemes. The places are in the PS2 program `SLPM_624.43`, not in
 the model files ([P] §2): the hubs table HUBS (5 cars × 4 wheels × (x, y, z, 0) float32, FL FR RL RR), the eye EYE and the look point
@@ -121,8 +122,10 @@ class DiscCar:
     index: int
     name: str
     body: DiscMesh
-    tail_lamps: DiscMesh
-    lamp_colour: tuple[int, int, int]           # the lamp picture averaged under the lamps' triangles: their one flat colour
+    tail_lamps: DiscMesh                        # the brake glow (`car0Ntl`): faded in by vertex alpha on the PS2, not drawn by
+                                                # the conversion (found after v0.6: it is no body panel)
+    lamp_colour: tuple[int, int, int]           # the glow's picture averaged under its triangles (`lamp_colour`): unused by the
+                                                # conversion; reading it reads the glow's picture (`check` names a damaged one)
     drivers_view: DiscMesh
     wheels: tuple[Wheel, ...]                   # FL FR RL RR
     opponent: DiscMesh                          # `elodb0N` (wheels included)
@@ -230,9 +233,10 @@ def _model_frame(p) -> tuple[float, float, float]:
 
 
 def lamp_colour(mesh: DiscMesh, pic: picture.Picture) -> tuple[int, int, int]:
-    """The lamps' one flat colour: the lamp picture modulated by the corners' colours (texel × colour / 128, as the PS2 draws it),
+    """The glow list's mean colour: the lamp picture modulated by the corners' colours (texel × colour / 128, as the PS2 draws it),
     averaged over a GRID_SAMPLES grid of barycentric points in each triangle, weighted by the picture's alpha (the lamp's glow; the
-    lamp pictures are white with the glow in their alpha and the red in the corners' colours)."""
+    lamp pictures are white with the glow in their alpha and the red in the corners' colours). Unused by the conversion since the
+    glow was found not to be a body part (after v0.6): the tests use it to show no converted face takes the glow's colour."""
     h, w = pic.pixels.shape
     bary = _barycentric_grid()
     uv = np.einsum("kc,ncd->nkd", bary, mesh.uvs).reshape(-1, 2) % 1.0

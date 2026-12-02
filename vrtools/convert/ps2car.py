@@ -796,9 +796,12 @@ def _player_part(car: DiscCar, mesh: DiscMesh) -> Part:
 
 
 def body_part(car: DiscCar) -> Part:
-    """The player's body with its tail lamps in their one flat colour."""
-    lamps = np.tile(np.array(car.lamp_colour, np.uint8), (len(car.tail_lamps), 1))
-    return Part.join([_player_part(car, car.body), part_from_mesh(car.tail_lamps, {PLAYER: lamps})])
+    """The player's body: the body list alone. The tail-lamp list (`DiscCar.tail_lamps`) is not part of it: it is the brake glow,
+    a soft sprite the PS2 fades in by vertex alpha with the brake (nothing drawn when the car is not braking), which the arcade
+    cannot fade, so the converted cars look as the PS2 shows them off the brake; the body's own lamp housings and lenses are
+    ordinary body faces (found after v0.6, 2 Dec 2026: joined as opaque triangles in one flat colour, the glow's sprite drew as
+    solid plates, the COUPE's over its rear wing's ends)."""
+    return _player_part(car, car.body)
 
 
 def wheel_part(car: DiscCar, k: int, placed: bool = False, draw: WheelDraw | None = None) -> Part:
@@ -1509,8 +1512,10 @@ class PieceRules:
 
 
 def piece_rules(part: Part, wheels: list[Part] = ()) -> PieceRules:
-    """The part's pieces and the rule c: never left out are what is seen from behind in the tail's REAR_FACE share (the tail lamps
-    and everything else lit or coloured on the rear face, and what those hide there: a lamp's housing), every wing's plane (`wing_plane`,
+    """The part's pieces and the rule c: never left out are what is seen from behind in the tail's REAR_FACE share (the body's own
+    rear: its lamp housings and lenses and everything else lit or coloured on the rear face; a second pass for what those pieces
+    hid, the housings behind the tail lamps' glow plates, went with the glow list after v0.6: it found nothing more on any car),
+    every wing's plane (`wing_plane`,
     front or rear) and the pieces touching it (its end plates and supports), and every piece reaching into a wheel (`HUB_REACH`); contact (TOUCH) among the pieces
     and the `wheels` (placed: each counts as a kept piece to be held up)."""
     pieces = parts_of(part)
@@ -1524,16 +1529,10 @@ def piece_rules(part: Part, wheels: list[Part] = ()) -> PieceRules:
     ids = np.stack([k & 255, (k >> 8) & 255, np.zeros(len(tris), int)], axis=1).astype(np.uint8)
     frame = Frame2D.around(tris, "rear", SILHOUETTE_PIXELS)
     tail = [i for i, g in enumerate(pieces) if tris[g].reshape(-1, 3)[:, 2].mean() < z0 + REAR_FACE * length]
-    protected: dict[int, str] = {}
-    for _ in range(2):                  # twice: what the rear face's pieces hide on the rear face (a lamp's housing) is on it too
-        shown = np.ones(len(tris), bool)
-        for i in protected:
-            if i:
-                shown[pieces[i]] = False
-        _, pic = rasterise(tris[shown], frame, ids[shown], np.ones(int(shown.sum()), bool), shade=False, background=(0, 0, 0))
-        seen_tri = pic[..., 0].astype(int) + (pic[..., 1].astype(int) << 8)
-        seen = set(np.unique(seen_tri[seen_tri > 0] - 1).tolist())
-        protected.update({i: "rear face" for i in tail if seen & set(pieces[i].tolist())})
+    _, pic = rasterise(tris, frame, ids, np.ones(len(tris), bool), shade=False, background=(0, 0, 0))
+    seen_tri = pic[..., 0].astype(int) + (pic[..., 1].astype(int) << 8)
+    seen = set(np.unique(seen_tri[seen_tri > 0] - 1).tolist())
+    protected: dict[int, str] = {i: "rear face" for i in tail if seen & set(pieces[i].tolist())}
     points = [samples(part.subset(g), TOUCH_SAMPLES).p for g in pieces] + [samples(w, TOUCH_SAMPLES).p for w in wheels]
     touching = [set() for _ in points]
     for i in range(len(points)):
@@ -1623,8 +1622,8 @@ def _choice_score(reference: Part, obj: "ArcadeObject", scheme: str, wheels: Par
 
 
 def tail_corners(part: Part) -> set:
-    """The corners (keys) of the part's pieces on its rear face (`piece_rules`: the tail lamps and what is lit or coloured there),
-    the largest piece's excepted."""
+    """The corners (keys) of the part's pieces on its rear face (`piece_rules`: the body's own lamp housings and lenses and what
+    else is lit or coloured there), the largest piece's excepted."""
     rules = piece_rules(part)
     return {_key(c) for i, why in rules.protected.items() if i and why == "rear face"
             for c in part.triangles[rules.pieces[i]].reshape(-1, 3)}
@@ -1787,7 +1786,8 @@ def convert_car(car: DiscCar, draw: WheelDraw, caps: dict[str, int] = slots.CAPS
         objs[name] = _object(name, player_wheel(car, k, caps[name], draw), (PLAYER,), caps[name], disc_triangles=len(d),
                              disc_polygons=len(to_quads(d)), reference=d)
     objs["opponent_near"] = _fitted("opponent_near", ref["opponent_near"], caps["opponent_near"], LIVERIES,
-                                    held=tail_corners(ref["opponent_near"]))   # seen mostly from behind: its tail lamps stay
+                                    held=tail_corners(ref["opponent_near"]))   # seen mostly from behind: its rear face stays
+                                                                               # (its lamps: faces of the elodb model itself)
     whole = ref["opponent_far"]
     objs["opponent_far"] = _object("opponent_far", far_hull(car, opponent_part(car, wheels=False, keep_tyres=True),
                                                             caps["opponent_far"]),

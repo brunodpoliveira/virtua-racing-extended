@@ -440,6 +440,80 @@ def test_a_far_model_over_its_cap_is_refused_by_name():
         P.far_hull(c, P.opponent_part(c, wheels=False, keep_tyres=True), 10)
 
 
+def lamp_triangles_taken(c, car, draw) -> dict[str, int]:
+    """{object: its triangles from the car's tail-lamp list} (only the objects that took any): by provenance, in every part an
+    object is made from (`reference_parts`: a triangle whose three corners are a lamp triangle's, arcade frame); and by colour, in
+    the player's body objects as their records draw (a drawn triangle whose colour is none of the body list's own: the lamp list's
+    flat colour is the only other colour the body's part could carry)."""
+    key = lambda t: frozenset(P._key(p) for p in t)
+    lamps = {key(t) for t in P.to_arcade(c.tail_lamps.triangles)}
+    out = {}
+    for name, part in P.reference_parts(c, draw).items():
+        n = sum(key(t) in lamps for t in part.triangles)
+        if n:
+            out[f"{name} (made from)"] = n
+    own = {tuple(int(v) for v in rgb) for rgb in c.body.colours(c.schemes.player)}
+    for name in ("body", "body_damaged"):
+        _, cols, _ = car.objects[name].drawn(P.PLAYER)
+        n = sum(tuple(int(v) for v in rgb) not in own for rgb in cols)
+        if n:
+            out[f"{name} (drawn)"] = n
+    return out
+
+
+def test_no_body_object_takes_the_tail_lamp_list(synthetic):
+    """The tail-lamp list (`car0Ntl`) is the brake glow the PS2 fades in by vertex alpha, not a body panel (found after v0.6, the
+    COUPE's rear plates): no converted object of the synthetic car is made from its triangles or draws its flat colour (which no
+    body colour of the synthetic car equals, so the colour check bites)."""
+    c, car = synthetic
+    assert tuple(c.lamp_colour) not in {tuple(int(v) for v in rgb) for rgb in c.body.colours(c.schemes.player)}
+    assert lamp_triangles_taken(c, car, DRAW) == {}
+
+
+HOUSING_UV = 0.85                  # the housings' swatch: a cell of the scheme no other part of the synthetic car samples
+
+
+def synthetic_car_with_housings():
+    """(the synthetic car with two lamp housings in its body list, each housing's 8 corners in the arcade frame): small boxes standing
+    out of the tail's surface either side of the centre line, faces of the body list itself (no glow list involved)."""
+    import dataclasses
+    c = synthetic_car()
+    boxes = [rod((sx * 0.25 - 0.08, -0.62, 1.94), (sx * 0.25 + 0.08, -0.5, 2.04)) for sx in (1, -1)]
+    parts = [ellipsoid((0, -0.5, 0), (0.75, 0.4, 2.1), 22, 28)]
+    parts += [rod((sx * 0.7, -0.42, z), (sx * 0.7 + sx * 0.4, -0.40, z + 0.02)) for sx in (1, -1) for z in (-1.5, 1.3)]
+    parts += [(t, np.full((len(t), 3, 2), HOUSING_UV)) for t, _ in boxes]
+    corners = [{P._key(p) for p in P.to_arcade(t.reshape(-1, 3))} for t, _ in boxes]
+    return dataclasses.replace(c, body=mesh(parts, "Form00.tm2")), corners
+
+
+def test_the_bodys_own_lamp_housings_stay_whole_on_the_rear_face():
+    """Phase 98, fix round 1 (the review's minor 1): with the glow list gone and the rear face's second pass with it, a lamp housing
+    that is a face of the body list itself, on the rear face, is still protected by `piece_rules` ("rear face") and stays whole
+    through the reduction: every corner of each housing is a corner the converted body and its lighter copy draw, and seen from
+    behind each draws the housings' colour on at least half as many pixels as the unreduced body."""
+    c, corners = synthetic_car_with_housings()
+    part = P.body_part(c)
+    rules = P.piece_rules(part)
+    keys = [{P._key(p) for p in part.triangles[g].reshape(-1, 3)} for g in rules.pieces]
+    for box in corners:
+        i = next(i for i, k in enumerate(keys) if k == box)
+        assert rules.protected.get(i) == "rear face", (i, rules.protected.get(i))
+    car = P.convert_car(c, DRAW)
+    rgb = c.schemes.player.rgb()[int(HOUSING_UV * 4), int(HOUSING_UV * 4)]
+    frame = P.Frame2D.around(part.triangles, "rear", 256)
+    _, ref = P.rasterise(part.triangles, frame, part.colours[P.PLAYER], np.ones(len(part), bool), shade=False)
+    want = int(np.all(ref == rgb, axis=2).sum())
+    assert want > 0
+    for name in ("body", "body_damaged"):
+        tris, cols, culled = car.objects[name].drawn(P.PLAYER)
+        drawn = {P._key(p) for p in tris.reshape(-1, 3)}
+        for box in corners:
+            assert box <= drawn, (name, len(box - drawn))
+        _, pic = P.rasterise(tris, frame, cols, culled, shade=False)
+        got = int(np.all(pic == rgb, axis=2).sum())
+        assert got >= want / 2, (name, want, got)
+
+
 def test_the_silhouette_error_is_zero_for_the_same_triangles_and_counts_a_missing_part():
     tris, _ = ellipsoid((0, -0.5, 0), (0.75, 0.4, 2.1), 10, 12)
     assert max(carlook.silhouette_error(tris, tris).values()) == 0.0
@@ -491,22 +565,26 @@ OVER_THE_GATE = {                  # (worst coverage error, worst defect) as mea
     ("F-1 70'S", "wheel_fr"): (0.146, 0.374),
     ("F-1 70'S", "wheel_rl"): (0.151, 0.380),
     ("F-1 70'S", "wheel_rr"): (0.151, 0.380),
-    ("F-1 70'S", "body_damaged"): (0.030, 0.021),       # fix round 5: the body's gate gains the off-axis chase views (the
-    ('PROTOTYPE', "body"): (0.020, 0.012),               # wheels in place); the body and lighter-copy pins restated at
-    ('PROTOTYPE', "body_damaged"): (0.055, 0.027),       # their measured values (the report lists each)
+    ("F-1 70'S", "body_damaged"): (0.028, 0.015),       # fix round 5: the body's gate gains the off-axis chase views (the
+    ('PROTOTYPE', "body"): (0.017, 0.012),               # wheels in place); the body and lighter-copy pins restated at
+    ('PROTOTYPE', "body_damaged"): (0.030, 0.034),       # their measured values (the report lists each); phase 98 (the tail
+                                                         # lamps' glow list left out of the body): restated at the values
+                                                         # measured. The PROTOTYPE lighter copy's defect 0.034: the lead's
+                                                         # ruling of 2 Dec 2026, its excess is in the front view, outside the
+                                                         # chase views (fix round 4's ruling), its coverage and chase score better
     ('PROTOTYPE', "cockpit"): (0.060, 0.011),
     ('PROTOTYPE', "wheel_fl"): (0.098, 0.285),
     ('PROTOTYPE', "wheel_fr"): (0.098, 0.285),
     ('PROTOTYPE', "wheel_rl"): (0.094, 0.285),
     ('PROTOTYPE', "wheel_rr"): (0.094, 0.285),
 
-    ('COUPE', "body_damaged"): (0.025, 0.011),
+    ('COUPE', "body_damaged"): (0.024, 0.011),
     ('COUPE', "wheel_fl"): (0.119, 0.184),
     ('COUPE', "wheel_fr"): (0.119, 0.210),
     ('COUPE', "wheel_rl"): (0.119, 0.185),
     ('COUPE', "wheel_rr"): (0.119, 0.213),
-    ('CLASSIC', "body"): (0.046, 0.013),
-    ('CLASSIC', "body_damaged"): (0.054, 0.020),
+    ('CLASSIC', "body"): (0.043, 0.013),
+    ('CLASSIC', "body_damaged"): (0.050, 0.020),
     ('CLASSIC', "wheel_fl"): (0.117, 0.309),
     ('CLASSIC', "wheel_fr"): (0.117, 0.309),
     ('CLASSIC', "wheel_rl"): (0.119, 0.313),
@@ -522,6 +600,52 @@ def test_each_object_passes_the_gate_or_is_reported(disc_cars):
             known = OVER_THE_GATE.get((c.name, name))
             assert known is not None, (c.name, name, worst)
             assert worst[0] <= known[0] and worst[1] <= known[1], (c.name, name, worst, known)
+
+
+def test_no_body_object_takes_the_tail_lamp_list_on_the_disc(disc_cars, disc_draw, record_property):
+    """The tail-lamp list on each converted car of the owner's disc (the COUPE's two rear plates, found after v0.6): no object is
+    made from its triangles and the player's body objects draw no face in its flat colour (none of the body list's own colours
+    equals it on any car, so the colour check bites)."""
+    seen = {}
+    for c, car in disc_cars:
+        assert tuple(c.lamp_colour) not in {tuple(int(v) for v in rgb) for rgb in c.body.colours(c.schemes.player)}, c.name
+        seen[c.name] = lamp_triangles_taken(c, car, disc_draw)
+    record_property("lamp_triangles_taken", seen)
+    assert all(v == {} for v in seen.values()), seen
+
+
+LAMP_VIEWS = ("rear", "three_quarter_rear")     # where the glow's plates showed: from behind, and as the chase camera sees the car
+LAMP_COVERED = 0.5                 # phase 98, fix round 1: the least share of the footprint the body covers (measured 0.651 at least:
+                                   # the uncovered rest is sky through a wing's gap or past its stalks); a hole where the plates were fails
+
+
+def lamp_footprint(c, obj: P.ArcadeObject, view: str, size: int = 256) -> tuple[int, float, float]:
+    """(the tail-lamp list's footprint in pixels, the share of it the object draws in the list's flat colour, the share of it the
+    object covers at all): `view` framed about the body list, the lamp list's footprint drawn from both sides, the object as its
+    records draw (one-sided, unshaded)."""
+    frame = P.Frame2D.around(P.to_arcade(c.body.triangles), view, size)
+    foot, _ = P.rasterise(P.to_arcade(c.tail_lamps.triangles), frame)
+    tris, cols, culled = obj.drawn(P.PLAYER)
+    cover, pic = P.rasterise(tris, frame, cols, culled, shade=False)
+    lamp = cover & np.all(pic == np.array(c.lamp_colour, np.uint8), axis=2)
+    n = int(foot.sum())
+    return n, float((lamp & foot).sum()) / n, float((cover & foot).sum()) / n
+
+
+def test_the_lamp_lists_footprint_is_not_covered_in_its_colour(disc_cars, record_property):
+    """Seen from behind and three quarters behind, the tail-lamp list's footprint on each car is no longer covered by faces in the
+    list's flat colour in the body objects (v0.6: the glow's whole sprite drew as solid plates there); what covers it is the body's
+    own rear (its lamp housings and lenses), which covers at least LAMP_COVERED of it in every car, object and view."""
+    seen = {}
+    for c, car in disc_cars:
+        for name in ("body", "body_damaged"):
+            for view in LAMP_VIEWS:
+                n, lamp, covered = lamp_footprint(c, car.objects[name], view)
+                assert n > 0, (c.name, view)
+                seen[f"{c.name} {name} {view}"] = (n, round(lamp, 4), round(covered, 4))
+    record_property("lamp_footprint", seen)
+    assert all(lamp == 0.0 for _, lamp, _ in seen.values()), seen
+    assert all(covered >= LAMP_COVERED for _, _, covered in seen.values()), seen
 
 
 def test_the_near_models_show_every_colour_of_their_rear(disc_cars):
@@ -546,18 +670,21 @@ def test_the_near_models_show_every_colour_of_their_rear(disc_cars):
 # car and object, the candidate taken and what it leaves out (place and triangles, or the count of faces no gate view sees), and
 # for the lighter copy what the whole-pieces candidate would leave out with its share of the body's surface. Three cars have no
 # piece the rules let go, so their whole-pieces candidate does not exist.
-F1_OUT = ('the underside, between the axles, low: 6 triangles', 'faces inside the shell, behind the rear axle, low: 3 triangles', 'the underside, behind the rear axle, low: 2 triangles', 'the underside, ahead of the front axle, low: 1 triangle', 'the underside, behind the rear axle, high: 1 triangle')
+# Phase 98 (the tail lamps' glow list left out of the body): the faces inside the shell behind the rear axle that the glow's plates
+# hid (F-1 70'S, COUPE) are seen now and stay; the CLASSIC's chase candidate now beats its collapse.
+F1_OUT = ('the underside, between the axles, low: 6 triangles', 'the underside, behind the rear axle, low: 2 triangles', 'the underside, ahead of the front axle, low: 1 triangle', 'the underside, behind the rear axle, high: 1 triangle')
 PROTOTYPE_OUT = ('faces inside the shell, between the axles, high: 13 triangles', 'the underside, between the axles, low: 12 triangles', 'the underside, ahead of the front axle, low: 11 triangles', 'the underside, behind the rear axle, low: 7 triangles', 'the underside, behind the rear axle, high: 6 triangles', 'the underside, between the axles, high: 2 triangles')
-COUPE_OUT = ('the underside, between the axles, low: 15 triangles', 'the underside, ahead of the front axle, low: 11 triangles', 'faces inside the shell, behind the rear axle, high: 4 triangles', 'faces inside the shell, ahead of the front axle, low: 2 triangles')
+COUPE_OUT = ('the underside, between the axles, low: 15 triangles', 'the underside, ahead of the front axle, low: 11 triangles', 'faces inside the shell, ahead of the front axle, low: 2 triangles')
+CLASSIC_OUT = ('faces inside the shell, between the axles, high: 19 triangles', 'faces inside the shell, between the axles, low: 9 triangles', 'the underside, ahead of the front axle, high: 2 triangles', 'the underside, behind the rear axle, high: 2 triangles', 'the underside, between the axles, high: 2 triangles', 'the underside, between the axles, low: 2 triangles')
 CHOSEN = {                         # fix round 5: what the chase candidate leaves out is only what no camera of the envelope sees
-    ("F-1 70'S", "body"): ("chase, hold 0.02", F1_OUT),
-    ("F-1 70'S", "body_damaged"): ("chase, hold 50", F1_OUT),
-    ("PROTOTYPE", "body"): ("chase, hold 0.5", PROTOTYPE_OUT),
+    ("F-1 70'S", "body"): ("chase, hold 0.1", F1_OUT),
+    ("F-1 70'S", "body_damaged"): ("chase, hold 0.02", F1_OUT),
+    ("PROTOTYPE", "body"): ("chase, hold 50", PROTOTYPE_OUT),
     ("PROTOTYPE", "body_damaged"): ("chase, hold 50", PROTOTYPE_OUT),
     ("COUPE", "body"): ("chase, hold 50", COUPE_OUT),
     ("COUPE", "body_damaged"): ("chase, hold 0.1", COUPE_OUT),
-    ("CLASSIC", "body"): ("collapse", ()),
-    ("CLASSIC", "body_damaged"): ("collapse", ()),
+    ("CLASSIC", "body"): ("chase, hold 0.02", CLASSIC_OUT),
+    ("CLASSIC", "body_damaged"): ("chase, hold 0.02", CLASSIC_OUT),
 }
 PIECES = {"CLASSIC": (("front, high, right: 34 triangles", "front, high, left: 34 triangles"), 0.0115)}
 

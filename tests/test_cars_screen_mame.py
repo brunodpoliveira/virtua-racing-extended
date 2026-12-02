@@ -377,7 +377,11 @@ PREVIEW_KEYS = [("car", k) for k in range(1, 5)] + [("wrap",)]
 def test_the_preview_is_in_polygon_ram_before_it_is_drawn(screen_runs, key):
     """Every list rendered before the race load that draws from polygon RAM draws exactly one car's preview (its body and its four
     wheels at the addresses its whole copy gives them), that car's body and wheels uploaded (their words' sums) in an earlier frame
-    and not overwritten by another car's since; the F-1 is never drawn from polygon RAM; each car shown is drawn (none missing)."""
+    and not overwritten by another car's since; the F-1 is never drawn from polygon RAM; each car shown is drawn (none missing).
+    Two cars whose copies lie alike draw the same addresses (phase 98: the F-1 70'S and the COUPE, the PROTOTYPE and the CLASSIC
+    have bodies, lighter copies and cockpits of the same lengths): the one drawn is the one whose words were uploaded. Fix round 1
+    of phase 98: frame by frame, the car drawn is the car the screen shows (CS_SHOWN) at that frame; on a step's pass (CS_LOADED
+    cleared to NONE: the screen draws no car on it) the list rendered may still draw the car shown the frame before, and only then."""
     from vrtools.arcade.cars import screen
     s = screen_runs
     r = s.run(*key)
@@ -390,15 +394,22 @@ def test_the_preview_is_in_polygon_ram_before_it_is_drawn(screen_runs, key):
         drawn = frozenset(img.starts[n] for n in ("body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"))
         sums[k] = (drawn, (a0, n0, words(a0, n0)), (a1, n1, words(a1, n1)))
     seen = set()
-    for frame, objs in r.ram_sets(first, load):
+
+    def last_upload(frame, a):
+        last = [u for u in r.uploads if u.frame < frame and u.adr == a]
+        return (last[-1].words, last[-1].sum) if last else None
+    for frame in range(first, load):
+        objs = r.marks.ram_objects_at(frame)
         if not objs:
             continue
-        car = next((k for k, v in sums.items() if v[0] == objs), None)
-        assert car is not None, (r.wd, frame, sorted(hex(o) for o in objs))
-        for a, n, sm in sums[car][1:]:
-            last = [u for u in r.uploads if u.frame < frame and u.adr == a]
-            assert last and (last[-1].words, last[-1].sum) == (n, sm), (r.wd, frame, car, hex(a), last[-1:] if last else None)
+        cands = [k for k, v in sums.items() if v[0] == objs]
+        assert cands, (r.wd, frame, sorted(hex(o) for o in objs))
+        car = next((k for k in cands if all(last_upload(frame, a) == (n, sm) for a, n, sm in sums[k][1:])), None)
+        assert car is not None, (r.wd, frame, cands, [(hex(a), last_upload(frame, a)) for a, _, _ in sums[cands[0]][1:]])
         seen.add(car)
+        now, before = _at(r.screen.frames, frame), _at(r.screen.frames, frame - 1)
+        assert car == now.shown or (now.loaded == screen.NONE and car == before.shown), \
+            (r.wd, frame, "drawn", car, "shown", now.shown, "loaded", now.loaded, "shown the frame before", before.shown)
     shown = {f.shown for f in r.screen.frames if first <= f.frame < lock and f.state == screen.OPEN and f.loaded == f.shown}
     assert shown - {0} and shown - {0} <= seen, (r.wd, shown, seen)
 
