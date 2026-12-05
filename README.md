@@ -407,6 +407,64 @@ Windows, on Linux, or over a real network between two computers; cabinets starte
 cabinets run a few frames apart (measured -4 to +4, once -14 on a heavily loaded test machine; the arcade's own set does the
 same).
 
+## Sharper 3D: a high-resolution patch for MAME (experimental)
+
+Not part of the game patch, and optional. Stock MAME draws Virtua Racing at the arcade board's own resolution, 496x384,
+and scales that picture to your screen. `tools/mame-hires/model1-hires-mame0289.patch` is a small change to MAME 0.289's
+Model 1 driver (three files, about 130 lines) that draws the 3D at two, three or four times that resolution. It changes
+the emulator only: the ROM sets this project builds are the same, and they play the same on stock MAME.
+
+**What changes in the picture:**
+
+- The polygons (road, kerbs, scenery, cars, the tachometer needle, the course map) have clean edges, and thin far-away
+  lines hold together.
+- The 2D layers (the text, the timer, the sky and sea backdrops) are the board's bitmaps: they are enlarged, not redrawn.
+- The board's see-through effect, a checkerboard of pixels (shadows, puddles), keeps its original grain, and lines one
+  pixel wide on the board (the rain) keep that width, so RAIN looks as heavy as on stock MAME.
+- At 1x, the default, the picture is the same as stock MAME 0.289's, pixel for pixel.
+- The view is not wider: the game decides what is on screen, the patch only draws it finer.
+
+**Build it** (macOS with Homebrew; it downloads MAME's source, about 1 GB, and compiles the Model 1 driver, which takes
+a while):
+
+```sh
+brew install sdl3 pkgconf
+tools/build-mame-hires.sh
+```
+
+The result is `build/mame-hires/model1`: a MAME that runs the Model 1 games only. On another system, or by hand: get
+MAME's source at the tag `mame0289`, apply the patch, and build as MAME's own documentation says for your system
+(https://docs.mamedev.org/initialsetup/compilingmame.html):
+
+```sh
+git clone --depth 1 --branch mame0289 https://github.com/mamedev/mame.git
+cd mame
+git apply /path/to/virtua-racing-extended/tools/mame-hires/model1-hires-mame0289.patch
+make SUBTARGET=model1 SOURCES=src/mame/sega/model1.cpp TOOLS=0 -j8
+```
+
+**Use it:**
+
+1. Start the game with the new program in place of `mame`, with the same options, for example
+   `build/mame-hires/model1 vr -rompath /path/to/your/built/set -window`.
+2. Press Tab, open **Machine Configuration**, and set **3D resolution** to 2x (992x768), 3x (1488x1152) or 4x (1984x1536).
+3. Reset the game (F3). The setting is applied at a reset and MAME remembers it for the next start.
+
+For a start without the menu, the environment variable `MODEL1_HIRES` (1 to 8) takes the setting's place:
+`MODEL1_HIRES=4 build/mame-hires/model1 vr -rompath ...`. In linked play, use the same program on every cabinet's computer;
+each cabinet's resolution is its own choice.
+
+**How far it is tested.** On one Mac, with Virtua Racing only: the original ROM set's attract mode (at 1x identical to stock
+MAME 0.289 on six frames compared; 2x and 4x looked at), and this project's v0.7 PS2 Tracks set, in a window at 4x by a person
+and in two linked cabinets driven by the test autopilot (Mountain in the RAIN, Beltway from the cockpit). Speed measured
+without a window, four runs sharing the machine: stock MAME 350% of full speed, 2x 266%, 4x 141%, so 4x leaves the least
+room on a slow computer. **Not tested:** the first set (Saturn tracks) at a higher resolution; changing the setting from the
+menu rather than from a settings file; Windows and Linux; and MAME's other Model 1 games (Virtua Fighter, Star Wars Arcade,
+Wing War), which share the changed code.
+
+The patch is a change to MAME's own files and carries their licence (BSD-3-Clause), not this repository's. It is not part of
+MAME and was not submitted to it. No program built from it is offered here.
+
 ## What's new in v0.7
 
 An early release. Everything new is in the second set; with LINK ID "NO LINK" (one cabinet) the second set plays as
@@ -833,5 +891,8 @@ This is a personal, non-commercial technical study; nothing is sold.
   is linked to, and nothing will be sent on request. Build it from your own lawfully obtained copies.
 - The code and documents in this repository are under the MIT licence (`LICENSE`), which covers them
   only.
+- `tools/mame-hires/model1-hires-mame0289.patch` is a change to files of MAME (https://www.mamedev.org), which
+  belong to their authors; it is offered under those files' own licence, BSD-3-Clause. No MAME program is
+  distributed here.
 - If you hold rights in the games and object to anything here, open an issue and it will be taken
   down promptly.
