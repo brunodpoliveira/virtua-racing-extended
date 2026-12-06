@@ -419,8 +419,9 @@ the emulator only: the ROM sets this project builds are the same, and they play 
 - The polygons (road, kerbs, scenery, cars, the tachometer needle, the course map) have clean edges, and thin far-away
   lines hold together.
 - The 2D layers (the text, the timer, the sky and sea backdrops) are the board's bitmaps: they are enlarged, not redrawn.
-- The board's see-through effect, a checkerboard of pixels (shadows, puddles), keeps its original grain, and lines one
-  pixel wide on the board (the rain) keep that width, so RAIN looks as heavy as on stock MAME.
+- The board's see-through effect, a checkerboard of pixels (shadows, puddles), keeps its original grain. Most of the
+  rain's streaks, one pixel wide on the board, keep that width; some come out finer, so RAIN is a little lighter than on
+  stock MAME (on Mountain, about nine tenths of stock's streaks by a rough count).
 - At 1x, the default, the picture is the same as stock MAME 0.289's, pixel for pixel.
 - The view is not wider: the game decides what is on screen, the patch only draws it finer.
 
