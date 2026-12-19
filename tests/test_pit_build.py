@@ -94,8 +94,12 @@ CREW_LOGGED = ({(e, k) for e in CREW_REFERENCE for k in ("normal", "reverse", "n
                | {(e, k) for e, *ks in CREW_CASES for k in ks})           # the runs that carry crewdraw_log.lua's log
 # (item 11) the plain reverse run on the road's outermost line on the pit lane's side at the normal exit
 PACIFIC = 7
-EDGE_LINE = 4               # road line 4, `road.AI_OFFSETS[3]` = +8 (right of the normal direction): on Alpine and Metropolis the
+EDGE_LINE = 4               # road line 4, `road.AI_OFFSETS[3]` = +8 (right of the normal direction): on Metropolis the
 EDGE_OFFSET = 8.0           # outermost line nearer the lane's exit (line 1, -8, lies on the far side of the road)
+EDGE_LINES = {METROPOLIS: EDGE_LINE, ALPINE: 1}   # issue 7: Alpine's normal direction turned, so its pit-side line is now line 1 (-8)
+LATE_REVERSE_SECONDS = {ALPINE: 220}   # issue 7: on Alpine's new lap the reverse race reaches the lane about 130 s after the green
+                            # (the release at about 174 s): the reverse runs there need more time (180 s ended 74 frames before it). Not the
+                            # edge run: its exit pass comes at frame 6004, and at 220 s it runs past the race's end (the game resets at 12284)
 EDGE_COURSES = (ALPINE, METROPOLIS)
 # (item 12) reverse stops entered off the lane's centre: the reverse pit path shifted across the lane about the pair's middle (fully
 # within ENTER_FULL along the path, then a ramp of ENTER_RAMP), toward the road ("road", +) or away from it ("garage", -)
@@ -389,7 +393,7 @@ class PitSession:
         elif kind == "plain":
             path = reverse_points(c.line6)
         elif kind == "edge":
-            path = reverse_points(c.lines[EDGE_LINE])
+            path = reverse_points(c.lines[EDGE_LINES[entry]])
         else:
             try:
                 path = reverse_pit_path(self.run(entry, "normal").frames, c.line6)
@@ -419,6 +423,8 @@ class PitSession:
             env["VR_CREW_DRAW_LOG"] = str(wd / "crew.txt")
             env["VR_CREW_DRAW_PCS"] = f"{lay[CREW_ROUTINES[0]]:x}-{lay[CREW_ROUTINES[-1]] + len(_routine(CREW_ROUTINES[-1])):x}"
         seconds = {"long": LONG_SECONDS, "reverse": REVERSE_SECONDS, "nocrew_reverse": REVERSE_SECONDS}.get(kind, SPOT_SECONDS if spot else SECONDS)
+        if kind in ("reverse", "nocrew_reverse"):
+            seconds = max(seconds, LATE_REVERSE_SECONDS.get(entry, 0))
         rom = self.bare if spot else self.nocrew if kind.startswith("nocrew") else self.build
         run_mame(LUA_DIR / "autoplay.lua", seconds, wd, rom, env=env, timeout=3600)
         pair = (rec.pit_quad, rec.pit_quad + 1) if not spot else (None, None)
@@ -888,7 +894,7 @@ def test_the_pit_side_edge_line_never_stops(pit_runs, entry):
     course = pit_runs.course(entry)
     run = pit_runs.run(entry, "edge")
     f = run.frames[run.green:]
-    line = course.lines[EDGE_LINE]
+    line = course.lines[EDGE_LINES[entry]]
     ex = min(line, key=lambda p: math.dist(p, course.lane[-1]))
     passes = [g.frame for a, g in zip(f, f[1:]) if math.dist((g.x, g.z), ex) <= PIT_LANE_HALF_WIDTH < math.dist((a.x, a.z), ex)]
     q = run.pair[0]
@@ -897,7 +903,7 @@ def test_the_pit_side_edge_line_never_stops(pit_runs, entry):
     cl = lambda x, z: min(_seg_dist((x, z), a, b) for a, b in zip(centre, centre[1:]))
     near = [g for g in f if math.dist((g.x, g.z), mid) <= 60.0]
     pair_near = min(cl(x, z) for i in run.pair for x, z in course.pair_quads[i])
-    print("EDGE", PLANS[entry - 3].name, "line", EDGE_LINE, "pair", run.pair, "exit passes", passes, "on the pair",
+    print("EDGE", PLANS[entry - 3].name, "line", EDGE_LINES[entry], "pair", run.pair, "exit passes", passes, "on the pair",
           sorted({g.quad for g in f if g.quad in run.pair}), "stops", sorted({g.stops for g in f}),
           "handlers", sorted({hex(g.handler) for g in f}), "the car's most from the centreline within 60 of the pair",
           round(max(cl(g.x, g.z) for g in near), 2) if near else None, "the pair's nearest corner to the centreline", round(pair_near, 2))

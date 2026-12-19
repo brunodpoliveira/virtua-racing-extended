@@ -271,9 +271,11 @@ def test_the_ten_course_set_keeps_polygon_rom_free(romset_zip, saturn_cue):
             hidden = 27 * c.report["hidden_gates"]                       # Phase 22t: a C.P. gate that is no checkpoint (27 faces) is left out
             copies = c.report["lettering_copies"]                         # Phase 26 stage 2: the gates' mirrored lettering
             assert c.report["quads"] == sum(len(course_quads(sat, (g,))) for g in range(5)) - hidden + copies, plan.name   # (review: no verge holes)
-    assert {plan.name: c.report["hidden_gates"] for plan, c in zip(COURSES, conv) if c.report["hidden_gates"]} == {"PACIFIC COAST": 1}
+    # Issue 7: Pacific Coast now starts at its START gate, so no C.P. gate falls within GATE_START_GAP after the line and none is
+    # hidden (on the old lap: 1, and 21 lettering copies)
+    assert {plan.name: c.report["hidden_gates"] for plan, c in zip(COURSES, conv) if c.report["hidden_gates"]} == {}
     assert {plan.name: c.report["lettering_copies"] for plan, c in zip(COURSES, conv)} == {   # START 14 faces, C.P. 7, each copied
-        plan.name: 21 if plan.name == "PACIFIC COAST" else 28 for plan in COURSES}
+        plan.name: 28 for plan in COURSES}
 
 
 def test_every_course_has_its_own_backdrop(romset_zip, saturn_cue):
@@ -555,8 +557,8 @@ def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
                     assert k in cps, (plan.name, k, cps)
             assert sum(1 for p in kept.placements[GATE_GROUP] if len(meshes[p.mesh].vertices) == 96) == 1, plan.name
         hidden[plan.name] = len(sat.placements[GATE_GROUP]) - len(kept.placements[GATE_GROUP])
-    assert hidden == {"ALPINE": 0, "AMAZON FALLS": 0, "DIABLO CANYON": 0, "METROPOLIS": 0, "PACIFIC COAST": 1,
-                      "SURFERS OVAL": 0, "SURFERS ROAD": 0}
+    assert hidden == {"ALPINE": 0, "AMAZON FALLS": 0, "DIABLO CANYON": 0, "METROPOLIS": 0, "PACIFIC COAST": 0,   # issue 7: Pacific
+                      "SURFERS OVAL": 0, "SURFERS ROAD": 0}                                   # Coast from its START gate: 1 before
 
 
 def test_cut_regions_takes_the_excluded_spans_out():

@@ -1415,14 +1415,17 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     variants = [k for k, c in enumerate(converted) if c.reverse is not None and not c.entry.hidden] if reverse else []
     firsts = list(range(len(ORIGINALS))) if reverse and originals_reverse else []
     keep_out = []                                                   # issue 7: the weather's program blocks, which the annex must
-    if panels and firsts:                                           # not take (the weather screen refuses it there, also when it
-        from vrtools.arcade.weather import layout as weather_layout
-        keep_out = [(b.start, b.size) for b in weather_layout.blocks() if b.space == "program"]   # comes later on a dry set)
+    if panels:                                                      # not take (the weather screen refuses it there, also when it
+        from vrtools.arcade.weather import layout as weather_layout   # comes later on a dry set)
+        keep_out = [(b.start, b.size) for b in weather_layout.blocks() if b.space == "program"]
+    most = sum(c.reverse is not None and not c.entry.hidden for c in converted) + len(ORIGINALS)  # issue 7: the pictures leave
+                                                                    # room for the whole annex whatever `reverse` and
+                                                                    # `originals_reverse` are, so the variants only add bytes
     if panels and all(b is not None for b in bases):                # Phase 21: every entry's picture record
         for chars in range(PICTURE_CHARS, PICTURE_CHARS - PICTURE_FEWER - 1, -1):     # issue 7: one character less for each
             pictured, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=held,
                                                  max_chars=chars)   # picture until the annex fits past them (`annex_fits`)
-            if not keep_out or not (variants or firsts) or annex_fits(install_dirscreen_block(pictured), len(variants) + len(firsts), keep_out):
+            if not keep_out or annex_fits(install_dirscreen_block(pictured), most, keep_out):
                 break
         else:
             raise PatchError(f"no room for the reverse annex outside the weather's blocks, with pictures of {chars} to {PICTURE_CHARS} characters")

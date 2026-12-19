@@ -25,7 +25,8 @@ from tests.test_race_build import (BACKSTEP_MAX, CURSOR_LEAD_MAX, CURSOR_LEAD_MA
 from tests.test_tencourse import BANK_ONE_FLOOR
 from tests.test_tgp_build import _built, _seven, _seven_plain
 
-COURSES = {3: 452, 4: 330, 5: 457, 6: 365, 7: 410, 8: 387, 9: 441}   # Phase 26 stage 2: entry -> road points (recon §2)
+COURSES = {3: 450, 4: 330, 5: 457, 6: 365, 7: 412, 8: 387, 9: 441}   # Phase 26 stage 2: entry -> road points (recon §2)
+                                                                       # issue 7: Alpine 450 (452 before), Pacific Coast 412 (410 before)
 METROPOLIS = 6              # the put-back and the warning's positive control stay on Metropolis (stage 2 Task 6: the races run on COURSES)
 N = COURSES[METROPOLIS]     # Metropolis's road points (recon §3.1)
 BAY_BRIDGE = 1              # an original course: no variant on the set without the originals' variants (`_seven_plain`, Phase 33)
@@ -62,8 +63,9 @@ def _variant_span(rs, rv):
     return start, rv.bank * BANK_SIZE + (end + 15) // 16 * 16 - WINDOW
 
 
-REVERSE_PIT_QUADS = {"ALPINE": 250, "AMAZON FALLS": 32, "DIABLO CANYON": 58, "METROPOLIS": 86, "PACIFIC COAST": 241,
+REVERSE_PIT_QUADS = {"ALPINE": 67, "AMAZON FALLS": 32, "DIABLO CANYON": 58, "METROPOLIS": 86, "PACIFIC COAST": 50,
                      "SURFERS OVAL": 15, "SURFERS ROAD": 13}       # stage 4 Task 2's picks (tests/test_convert_reverse.py, PINNED)
+                                                                   # issue 7: Alpine 67 (250 before), Pacific Coast 50 (241 before; C1b)
 METROPOLIS_REVERSE_BOX_Z = 269.74   # the one box moved up the lane (decision L3): in the tunnel, 40 units deeper than the normal box
 
 
@@ -365,8 +367,8 @@ def test_the_variants_race_blob(romset_zip, saturn_cue):
 # line (stage 3 Task 8, Pascal, 13 Nov, after driving stage 3's set: Diablo Canyon's START arch, 36 points after the reverse line,
 # stays scenery and fires nothing; it replaces their stage 2 drive choice, under which it fired). The six other courses' did not
 # change with either rule.
-REVERSE_CHECKPOINTS = {3: (0, 119, 260, 387), 4: (0, 93, 213), 5: (0, 168, 278), 6: (0, 143, 239), 7: (0, 90, 224),
-                       8: (0, 88, 260), 9: (0, 142, 314)}
+REVERSE_CHECKPOINTS = {3: (0, 52, 235, 362), 4: (0, 93, 213), 5: (0, 168, 278), 6: (0, 143, 239), 7: (0, 123, 254),
+                       8: (0, 88, 260), 9: (0, 142, 314)}   # issue 7: Alpine and Pacific Coast turned ((0, 119, 260, 387), (0, 90, 224) before)
 DIABLO_REVERSE_EXTENSIONS = {0: (432, 283, 460), 1: (418, 274, 445)}   # level 0, variants 0 and 1: stage 2 findings §11.4's
                                                                       # "reverse before" row (its first reverse build, scaled)
 DIABLO_ARCH = 36            # Diablo Canyon's START arch in reverse: forward point 421 of 457, no checkpoint since Task 8
@@ -744,11 +746,12 @@ GRID_YAW_MAX = {4: 5.0, 7: 5.0, 8: 5.0, 9: 5.0,   # degrees. The bank-1 courses 
                              # turned 16-45.5 on every course, harmlessly (the push corners ahead of the car there)
 START_CARS_MAX = {4: 0, 8: 0, 9: 0,   # opponents whose smoke counter rises in START_FRAMES, as measured: the bank-1 grid ones 0 (before
                                       # it Amazon Falls 1, Surfers Oval 3, Surfers Road 3, all three pushed to the edge from the grid)
-                  7: 1,      # Pacific Coast: car 15 cutting the first sharp bend at reverse point 20, 159 frames after the green (before: 3,
-                             # the same cut). Looser than the normal run's 0, the one stated exception: the cut is on the -5 line, the open
-                             # AI-lines item, not the grid (ruling of the session lead)
-                  3: 1,      # Alpine: car 1 at reverse point 3, 34 frames after the green; a measured regression bound (car 1 is not
-                             # turned on the grid; the normal run counted 3, cars 2, 5, 6)
+                  7: 3,      # Pacific Coast, issue 7: cars 3, 4 and 13 (1 before, car 15 at the first sharp bend). The reverse race now
+                             # runs the way of v0.7.1's normal race, from a new start (the normal run now counts 0). A measured
+                             # regression bound, not looked at car by car
+                  3: 3,      # Alpine, issue 7: cars 1, 7 and 14 (1 before, car 1). The reverse race now runs the way of v0.7.1's
+                             # normal race, which counted 3 (cars 2, 5, 6). The normal run now counts 4 (cars 1, 2, 4, 8). A measured
+                             # regression bound
                   5: 2,      # Diablo Canyon: cars 7 and 8, 75 and 161 frames after the green; a measured regression bound (the normal
                              # run counted 3, cars 6, 8, 9)
                   6: 0}      # Metropolis
