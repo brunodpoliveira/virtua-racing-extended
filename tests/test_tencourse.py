@@ -10,10 +10,12 @@ from vrtools.arcade.tgp import slot_table
 from tests.test_convert_collision import _saturn_course
 
 
-BANK_ONE_FLOOR = 1_152      # bytes bank 1 has in its largest free run, EXACTLY (review, Phase 33 fix wave: not a floor chosen to pass).
+BANK_ONE_FLOOR = 1_840      # bytes bank 1 has in its largest free run, EXACTLY (review, Phase 33 fix wave: not a floor chosen to pass).
                             # Phase 26 stage 2 kept 13 000 as a floor (13 488 left with three stored reverse lines a converted course);
                             # Phase 33's Bay Bridge one-line reverse variant (a stopgap, tencourse.ORIGINAL_REVERSE_PAIRS) takes 12 336
                             # of the 13 488, by design: the bank is full, and any other writer into bank 1 changes this number
+                            # (issue 7: 1 152 -> 1 840. Pacific Coast starts at its START gate on the arrows'
+                            # lap, 81 more road quads and a 752-byte larger reverse block, and its aligned backdrop is 2 452 smaller)
 
 
 def replace_copro_free(rs: RomSet, words: int) -> RomSet:
@@ -82,9 +84,10 @@ def test_tgp_budget_counts_the_free_words(romset_zip):
     assert tgp_budget(replace_copro_free(rs, 0x8000)) == 0x8000
 
 
-SATURN_GATES = {"ALPINE": (65, 192, 333), "AMAZON FALLS": (0, 117, 237), "DIABLO CANYON": (179, 289, 421),   # 22h: Diablo's pit list (its lap
-                "METROPOLIS": (0, 126, 222), "PACIFIC COAST": (40, 186, 320), "SURFERS OVAL": (127, 299, 382),      # start at the mouth) moved its
+SATURN_GATES = {"ALPINE": (88, 215, 398), "AMAZON FALLS": (0, 117, 237), "DIABLO CANYON": (179, 289, 421),   # 22h: Diablo's pit list (its lap
+                "METROPOLIS": (0, 126, 222), "PACIFIC COAST": (13, 158, 289), "SURFERS OVAL": (127, 299, 382),      # start at the mouth) moved its
                 "SURFERS ROAD": (127, 299, 436)}   # points by 4-5; Phase 22l: Amazon and Metropolis start at their START gate, the Oval and Road 50-60 units after it
+# (issue 7: Alpine and Pacific Coast on their new laps; before 65, 192, 333 and 40, 186, 320)
 
 
 def _expected_checkpoints(c) -> tuple[int, ...]:
@@ -100,7 +103,7 @@ def test_build_all_fits_the_budgets(romset_zip, saturn_cue):
     assert [c.entry.name for c in conv] == [p.name for p in COURSES]
     assert [c.entry.tgp_slot for c in conv] == list(range(3, 10))
     assert 0 <= tgp_budget(out) < before
-    assert tgp_budget(out) >= 7_500                                      # Phase 25 (Pascal): the grass runs end where the road's slope changes, GRASS_CHORD_TOL 0.15 (7 651 left at p25play2; 9 864 before); Phase 22l: 9 500, the flag starts' split before the line (9 621 left at p22play90 with the apron's slices split too — to the road alone the Oval's field stalled); Phase 22k (Pascal): walls following the drawn faces, BARRIER_CHORD_TOL 2.0 (11 185 left at p22play80; 10 725 at p22play85 with the wall_min floor of the run's line); Phase 22j: 12 000 (15 681 left at p22play61); Phase 19 review: 30 000 -> 25 000 (Pascal), Phase 22: 17 500
+    assert tgp_budget(out) >= 4_900                                      # issue 7 (Bruno, 2026-12-06: lower the floor): Alpine and Pacific Coast on their new laps, Pacific Coast from its START gate (81 more road quads), leave 4 927 (7 651 before), the room kept for later scenery is smaller; Phase 25 (Pascal): the grass runs end where the road's slope changes, GRASS_CHORD_TOL 0.15 (7 651 left at p25play2; 9 864 before); Phase 22l: 9 500, the flag starts' split before the line (9 621 left at p22play90 with the apron's slices split too — to the road alone the Oval's field stalled); Phase 22k (Pascal): walls following the drawn faces, BARRIER_CHORD_TOL 2.0 (11 185 left at p22play80; 10 725 at p22play85 with the wall_min floor of the run's line); Phase 22j: 12 000 (15 681 left at p22play61); Phase 19 review: 30 000 -> 25 000 (Pascal), Phase 22: 17 500
     assert slot_table(out)[:3] == slot_table(rs)[:3]                      # the originals' slots untouched
     bases = sorted((c.entry.bank, c.entry.header_base) for c in conv)
     for (b1, h1), (b2, h2) in zip(bases, bases[1:]):
@@ -111,7 +114,7 @@ def test_build_all_fits_the_budgets(romset_zip, saturn_cue):
                                                                         "METROPOLIS": False, "PACIFIC COAST": True, "SURFERS OVAL": False, "SURFERS ROAD": False}
     assert all(c.report["grid_boards"] is False for c in conv)             # Phase 22q: no host grid boards (the country flags' row)
     shifted = {c.entry.name for c in conv if c.entry.map_tx != 149.0}  # Phase 14: the anticlockwise courses shift the HUD map
-    assert shifted == {"ALPINE", "PACIFIC COAST"}
+    assert shifted == set()                                            # (issue 7: Alpine and Pacific Coast now clockwise)
     assert all((c.entry.map_tx, c.entry.map_cross) == (237.0, 22) for c in conv if c.entry.name in shifted)
     assert all((c.entry.map_tx, c.entry.map_cross) == (149.0, 0) for c in conv if c.entry.name not in shifted)
     assert all(c.entry.off_course == OFF_COURSE_LIMIT for c in conv)
@@ -414,7 +417,8 @@ def test_the_lap_starts_at_the_saturns_flag_where_it_fits(saturn_cue):
     """Phase 22l (Pascal: "let's do the flag start"): a course whose plan names `flag_start` has its lap start that
     many centreline points after the Saturn's START gate (0: at it) — Amazon Falls and Metropolis at the flag (map
     extents 737 and 714 of 970), the Surfers Oval and Surfers Road 60 units after it (992 at the flag, 935 and 944
-    there); Alpine (1202) and Pacific Coast (1139) cannot, Diablo starts by its flag through its pit-lane placement."""
+    there); Alpine (1202) and Pacific Coast (1139) cannot, Diablo starts by its flag through its pit-lane placement. Issue 7:
+    on the arrows' lap Pacific Coast's best grid pose (no flag_start) has the line 13 points before the gate."""
     import os
     from pathlib import Path
     from vrtools.arcade.romset import RomSet
@@ -438,6 +442,84 @@ def test_the_lap_starts_at_the_saturns_flag_where_it_fits(saturn_cue):
             k = start_gate_point(sat, cl)
         n = len(cl)
         assert k is not None and (n - k) % n <= plan.flag_start + 1 and (n - k) % n >= max(0, plan.flag_start - 1), (plan.name, k, n)
+
+
+
+def test_the_aligned_backdrop_moves_at_most_half_a_tile(saturn_cue, romset_zip):
+    """Issue 7: with `backdrop_align` the column offset is the nearest multiple of 8 (a whole tile, at most 4
+    columns of 2048 from the unaligned one). Only Pacific Coast uses it: its START gate start needs 1776 bytes more in bank 1,
+    and the aligned panorama gives 2452 back (offset 118 -> 120, 89700 -> 87248 bytes)."""
+    from vrtools.arcade import tencourse as tc
+    from vrtools.arcade.backdrop import encode_panorama
+    from vrtools.arcade.romset import RomSet
+    from vrtools.convert.geometry import placed
+    assert {p.name for p in COURSES if p.backdrop_align} == {"PACIFIC COAST"}
+    rs = RomSet.from_zip(romset_zip)
+    plan = next(p for p in COURSES if p.name == "PACIFIC COAST")
+    sat = tc.load_saturn_course(saturn_cue, plan.path)
+    pl = tc.course_placement(rs, sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
+    with placed(pl.angle, pl.tx, pl.tz):
+        plain, aligned = (tc.column_offset_for(sat, plan.min_coverage, a) for a in (False, True))
+    assert (plain, aligned) == (118, 120)
+    pano = tc.load_saturn_backdrop(saturn_cue, plan.name)
+    size = [len(encode_panorama(tc.backdrop_for(rs, plan.bank, pano, o)[0], 0x100000)[0]) for o in (plain, aligned)]
+    assert size == [89700, 87248]
+
+
+def test_pacific_coasts_pit_entry_is_off_the_race_road(saturn_cue, romset_zip):
+    """Issue 7: on the arrows' lap the line of Pacific Coast's pit lane follows the race road for 104 units
+    from the mouth. The entry quad there (45 units in, 3 units off the race line) took every car into the pit, the autopilot on
+    the line too (2 stops in 2 laps). With PitLane.entry_off_road the entry lies where the lane runs 30 units off the race line,
+    and the box stays after it. Only Pacific Coast sets the flag."""
+    import math
+    from vrtools.arcade import tencourse as tc
+    from vrtools.arcade.romset import RomSet
+    from vrtools.convert import collision
+    from vrtools.convert.geometry import placed
+    from vrtools.convert.lap import centreline, order_slices
+    from vrtools.convert.place import PIT_LANES
+    assert [k for k, p in PIT_LANES.items() if p.entry_off_road] == ["605058cec7430b9d"]
+    rs = RomSet.from_zip(romset_zip)
+    plan = next(p for p in COURSES if p.name == "PACIFIC COAST")
+    sat = tc.load_saturn_course(saturn_cue, plan.path)
+    pl = tc.course_placement(rs, sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
+    with placed(pl.angle, pl.tx, pl.tz):
+        cc = tc.course_collision(sat, pl, plan.template, min_coverage=plan.min_coverage, banking=plan.banking, camber=plan.camber,
+                                 lane_points=plan.lane_points)
+        cl = centreline(order_slices(cc.sat, start_slice=pl.start_slice, direction=pl.direction, min_coverage=plan.min_coverage))
+        k = collision.pit_entry_quad(cc.sat, cc.col, cl)
+        box = collision.pit_box(cc.sat, cc.col, cl)
+    x, z = cc.col.quads[k].centre[0], cc.col.quads[k].centre[2]
+    assert min(math.hypot(px - x, pz - z) for px, pz in cl) > 25
+    assert math.hypot(box[0] - x, box[2] - z) >= collision.PIT_BOX_MIN_RUN
+
+
+def test_alpines_pit_box_is_past_the_entry_pair(saturn_cue, romset_zip):
+    """Issue 7: on the arrows' lap Alpine's entry quad is 111 units long. The box of v0.7.1's search
+    stood on it (z 431.5), and then at z 322 behind it. In both cases the parked car came onto the entry quad again with a
+    stop left, and the game made a second stop. The box is now past the pair along the lane, on no quad of the pair."""
+    import math
+    from vrtools.arcade import tencourse as tc
+    from vrtools.arcade.romset import RomSet
+    from vrtools.convert import collision
+    from vrtools.convert.geometry import placed
+    from vrtools.convert.lap import centreline, order_slices
+    rs = RomSet.from_zip(romset_zip)
+    plan = next(p for p in COURSES if p.name == "ALPINE")
+    sat = tc.load_saturn_course(saturn_cue, plan.path)
+    pl = tc.course_placement(rs, sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
+    with placed(pl.angle, pl.tx, pl.tz):
+        cc = tc.course_collision(sat, pl, plan.template, min_coverage=plan.min_coverage, banking=plan.banking, camber=plan.camber,
+                                 lane_points=plan.lane_points)
+        cl = centreline(order_slices(cc.sat, start_slice=pl.start_slice, direction=pl.direction, min_coverage=plan.min_coverage))
+        line = collision.pit_lane_centres(cc.sat, cl)
+        k = collision.pit_entry_quad(cc.sat, cc.col, cl)
+        box = collision.pit_box(cc.sat, cc.col, cl)
+    pair = [cc.col.quads[q].corners for q in (k, k + 1)]
+    on_pair = [i for i, p in enumerate(line) if any(collision._point_in_xz(c, *p) for c in pair)]
+    at_box = min(range(len(line)), key=lambda i: math.dist(line[i], (box[0], box[2])))
+    assert on_pair and at_box > max(on_pair)
+    assert not any(collision._point_in_xz(c, box[0], box[2]) for c in pair)
 
 
 def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
@@ -475,3 +557,12 @@ def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
         hidden[plan.name] = len(sat.placements[GATE_GROUP]) - len(kept.placements[GATE_GROUP])
     assert hidden == {"ALPINE": 0, "AMAZON FALLS": 0, "DIABLO CANYON": 0, "METROPOLIS": 0, "PACIFIC COAST": 1,
                       "SURFERS OVAL": 0, "SURFERS ROAD": 0}
+
+
+def test_cut_regions_takes_the_excluded_spans_out():
+    """Issue 7: the reverse annex keeps out of the weather's program blocks. `cut_regions` cuts (start, size) spans out of
+    [lo, hi) regions, in address order, whatever the order of the spans."""
+    from vrtools.arcade.tencourse import cut_regions
+    assert cut_regions([(0, 100), (200, 300)], [(180, 40), (50, 10)]) == [(0, 50), (60, 100), (220, 300)]
+    assert cut_regions([(0, 100)], [(0, 100)]) == [] and cut_regions([(0, 100)], ()) == [(0, 100)]
+    assert cut_regions([(0, 100)], [(90, 50), (-20, 30)]) == [(10, 90)]

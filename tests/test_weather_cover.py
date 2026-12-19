@@ -29,7 +29,8 @@ METROPOLIS, ALPINE, BAY_BRIDGE = 6, 3, 1
 # The cover tables as the prototype built them (spike 57's march, spikes 61-68's pits roof; spike 70's tables for Alpine and Bay
 # Bridge), pointers made offsets: computed from out/p57/tmp/metro_table57.pkl with spike/p57_rain.py's adjust and table_bytes, and
 # out/p70/tmp/cover_3.pkl, cover_1.pkl (19 Nov 2026); every other course 4 bytes (no stretch).
-TABLE_DIGESTS = {METROPOLIS: (1128, "6e5759b9c7f1dd6c"), ALPINE: (712, "ec5450345c77aee1"), BAY_BRIDGE: (392, "90a6ca4a05bb06e6")}
+# (issue 7: Alpine marched along its new lap, 136-174: before (712, "ec5450345c77aee1"), 14 boxes, 105.05-145.35)
+TABLE_DIGESTS = {METROPOLIS: (1128, "6e5759b9c7f1dd6c"), ALPINE: (672, "b01551737a251631"), BAY_BRIDGE: (392, "90a6ca4a05bb06e6")}
 NO_TABLE = (4, "df3f619804a92fdb")
 # The single drops and their table (seed 45). Re-pinned for the streaming rain (v0.4.1): the rain's crossed strips at a quarter of
 # v0.4's width (spike 68's boxes were 40, 304, 6, "b17508620d7b9262"; their table "7c5e3cac85c3a355")
@@ -56,7 +57,7 @@ def _set(romset_zip, saturn_cue):
 def test_the_cover_tables_are_the_prototypes(romset_zip, saturn_cue):
     """Marched from the session set's own faces, every course's cover table is the prototype's byte for byte (pointers made
     offsets): Metropolis the pits roof's road and lane (measured, both ends seen, ROOFED) then the long tunnel (15 boxes, mouths at
-    road points 249.9 and 311.95, about 40 units between the walls), Alpine one stretch of 14 boxes, Bay Bridge one of 6; the seven
+    road points 249.9 and 311.95, about 40 units between the walls), Alpine one stretch of 13 boxes, Bay Bridge one of 6; the seven
     other courses no stretch."""
     rs = _set(romset_zip, saturn_cue)
     for e in range(10):
@@ -68,17 +69,17 @@ def test_the_cover_tables_are_the_prototypes(romset_zip, saturn_cue):
     assert lt.t == (249.9, 311.95) and len(lt.boxes) == 15 and all(b.vis & cover_geom.ROOFED == 0 for b in lt.boxes)
     assert all(39.0 < m.s[1] - m.s[0] < 43.0 for m in lt.mouths)
     (al,), (bb,) = cover_geom.tables(rs, ALPINE), cover_geom.tables(rs, BAY_BRIDGE)
-    assert (al.t, len(al.boxes), bb.t, len(bb.boxes)) == ((105.05, 145.35), 14, (69.5, 89.45), 6)
+    assert (al.t, len(al.boxes), bb.t, len(bb.boxes)) == ((135.0, 175.25), 13, (69.5, 89.45), 6)
 
 
 def test_the_stretches_follow_the_tunnel_flags(romset_zip, saturn_cue, monkeypatch):
     """The road points of every course's tunnel-flagged quads lie in the cover's stretches and every stretch has flagged quads
-    (Metropolis 50-62 and 251-311, Alpine 108-146, Bay Bridge 69-88; none elsewhere); a flag outside them, or a stretch without one,
+    (Metropolis 50-62 and 251-311, Alpine 136-174, Bay Bridge 69-88; none elsewhere); a flag outside them, or a stretch without one,
     is refused naming the course."""
     rs = _set(romset_zip, saturn_cue)
     pts = {e: cover_geom.flagged_points(rs, e) for e in range(10)}
     assert {e for e in pts if pts[e]} == {BAY_BRIDGE, ALPINE, METROPOLIS}
-    assert (min(pts[METROPOLIS]), max(pts[METROPOLIS])) == (50, 311) and (min(pts[ALPINE]), max(pts[ALPINE])) == (108, 146)
+    assert (min(pts[METROPOLIS]), max(pts[METROPOLIS])) == (50, 311) and (min(pts[ALPINE]), max(pts[ALPINE])) == (136, 174)
     assert (min(pts[BAY_BRIDGE]), max(pts[BAY_BRIDGE])) == (69, 88)
     real = cover_geom.flagged_points
     monkeypatch.setattr(cover_geom, "flagged_points", lambda rs_, e: real(rs_, e) + ([200] if e == ALPINE else []))
@@ -474,7 +475,7 @@ TAPED_SPOTS = ("s3",)                   # the spot gated by its own cell count (
 # load; 0 is the unset generator's own start, the race as the game plays it)
 SEEDS = (0, 0x9E3779B9, 0x2468ACE1)
 POKE, POKE_FRAME, POKE_SECONDS = 0x1234567, 2000, 150     # F3: the hunt's poke (sd_b_1234567: its autopilot race left the twin's)
-NEG_SNAP = "100-150"                    # the negative control's pictures: Alpine's tunnel by road point (108-146), every frame
+NEG_SNAP = "132-178"                    # the negative control's pictures: Alpine's tunnel by road point (136-174), every frame
 STALE_AFTER_LOAD_MAX = 15               # frames after the race load in which a stale pass may be the game's own (main's at load + 7)
 
 
@@ -1212,8 +1213,12 @@ COVERED = [pytest.param(e, r, id=f"{n}{'_reverse' if r else ''}") for (e, r) in 
 # change that moves the passes' time or the generator's use: the join, a new module before the rain, a fix in the cover) and the
 # prototype comparison, seeded the same, re-run and recorded in the findings beside the new figure.
 LEAK_TRIP = 1.5
-OWN_LEAKS = {(METROPOLIS, True): (318, 21), (ALPINE, False): (1404, 173), (ALPINE, True): (194, 7), (BAY_BRIDGE, True): (376, 17),
+OWN_LEAKS = {(METROPOLIS, True): (318, 21), (ALPINE, False): (279, 14), (ALPINE, True): (1404, 173), (BAY_BRIDGE, True): (376, 17),
              (BAY_BRIDGE, False): (71, 8), (METROPOLIS, False): (966, 74)}
+# Issue 7 (the re-pin rule's cause: the Alpine lap now runs the other way, and its cover is marched again along the new lap,
+# 13 boxes over 135.0-175.25). The pass that v0.4.1 measured as forward is now the reverse pass, so (ALPINE, True) takes the
+# v0.4.1 forward pin. (ALPINE, False) is measured on this build over SEEDS (19 Dec 2026, per seed px / worst): 98/10, 74/8,
+# 279/14. The prototype comparison was not re-run for it. The comments below keep the v0.4.1 names.
 # Re-pinned for the streaming rain (v0.4.1, the re-pin rule's cause: its leaning streaks, up to 9 times v0.4's length, cross an
 # exit's edge where v0.4's short drops did not; the measure without the lit white, `rain_colours`): this build's maxima over SEEDS
 # (out/p88/gate2, 25 Nov; per seed px / worst): Metropolis normal 336/17, 966/74, 330/34 (the pits roof's exit: one long streak over
