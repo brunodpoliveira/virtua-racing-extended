@@ -115,3 +115,19 @@ def test_quantise_never_merges_a_kept_tile():
     assert len({merged.map[t] for t in range(20)}) < 20                    # without `keep` the merge joins some of them
     assert len({kept.map[t] for t in range(20)}) == 20                     # with it each has its own character
     assert len(set(kept.map)) <= 60 + 20
+
+
+def test_keep_changes_nothing_when_the_merge_keeps_those_tiles():
+    """The review of pull request 14: `keep` gave every picture of every set another merge, so the PS2 Tracks set moved. Now a
+    palette whose merge draws each kept tile with its own character keeps that merge. Here the kept tiles are the ones that the
+    merge without `keep` leaves alone on their character: with `keep` the picture is the same, byte for byte."""
+    from collections import Counter
+    from vrtools.arcade.picture import quantise
+    rng = np.random.default_rng(7)
+    rgb = rng.integers(0, 256, (168, 128, 3), dtype=np.uint8)
+    merged = quantise(rgb, max_chars=60)
+    count = Counter(merged.map)
+    keep = np.array([count[local] == 1 for local in merged.map])
+    assert 0 < keep.sum() and len(count) < 336                             # some tiles alone, and the merge joined others
+    kept = quantise(rgb, max_chars=60, keep=keep)
+    assert (kept.chars, kept.palettes, kept.map) == (merged.chars, merged.palettes, merged.map)

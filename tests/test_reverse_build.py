@@ -504,16 +504,21 @@ def _taped_direction_race(tmp_path, romset_zip, saturn_cue, entry, reverse):
     the set before the weather (`reference_set("VR_PRE_WEATHER_SET")`, main's v0.3 game) under the autopilot, its inputs recorded
     (input_tape.lua), then on this tree's set fed those inputs frame for frame, both with the same loggers and the pass state with
     the cars' fields (pass_state.lua, VR_PASS_FIELDS). Run once per session per (entry, reverse). The untaped autopilot steers from
-    frame-end samples, so a set whose passes take other times steers otherwise (the J5 rule of the join's round 2)."""
+    frame-end samples, so a set whose passes take other times steers otherwise (the J5 rule of the join's round 2).
+    Issue 7: the reference set runs the courses of `lap.BACKWARD_FILES` (Alpine, Pacific Coast) the old way, so its tape and
+    passes cannot be this set's (they differ from the race start, pass 664). On those two courses the race runs on this set
+    alone under the autopilot, and the reference's workdir is None."""
     from tests.reference_sets import reference_set
+    from vrtools.convert.lap import BACKWARD_FILES
     from tests.test_race_build import _drive_line
     from vrtools.arcade.course import DIRECTION_RAM
     from vrtools.arcade.select import WHEEL_FOR_ENTRY
     from vrtools.mame.runner import DUMP_STEP, run_mame, write_centreline
-    ref = reference_set("VR_PRE_WEATHER_SET")
     if (entry, reverse) not in _TAPED:
         out, conv = _seven(romset_zip, saturn_cue)
         c = conv[entry - 3]
+        untaped = c.entry.name in {n.upper() for n in BACKWARD_FILES.values()}
+        ref = None if untaped else reference_set("VR_PRE_WEATHER_SET")
         base = tmp_path / ("taped_reverse" if reverse else "taped_normal")
         frames = ",".join(str(f) for f in range(1600, int(150 * 57.5), DUMP_STEP))
 
@@ -530,9 +535,10 @@ def _taped_direction_race(tmp_path, romset_zip, saturn_cue, entry, reverse):
                 if decode_directory(out)[entry].reverse is None:
                     e.update({"VR_DIRECTION_FORCE": "1", "VR_DIRECTION_RAM": f"{DIRECTION_RAM:x}"})
             return e
-        wr = base / "ref" / f"entry{entry}"
-        wr.mkdir(parents=True, exist_ok=True)
-        run_mame(LUA_DIR / "autoplay.lua", 150, wr, ref, env=env(wr))
+        wr = None if untaped else base / "ref" / f"entry{entry}"
+        if wr is not None:
+            wr.mkdir(parents=True, exist_ok=True)
+            run_mame(LUA_DIR / "autoplay.lua", 150, wr, ref, env=env(wr))
         from tests.test_tgp_build import _build
         if "build" not in _TAPED:                                   # this tree's set, built once for every taped race
             (tmp_path / "taped_set").mkdir(parents=True, exist_ok=True)
@@ -540,7 +546,7 @@ def _taped_direction_race(tmp_path, romset_zip, saturn_cue, entry, reverse):
         build = _TAPED["build"]
         wd = base / "set" / f"entry{entry}"
         wd.mkdir(parents=True, exist_ok=True)
-        run_mame(LUA_DIR / "autoplay.lua", 150, wd, build, env={**env(wd), "VR_INPUT_REPLAY": str(wr / "tape.txt")})
+        run_mame(LUA_DIR / "autoplay.lua", 150, wd, build, env={**env(wd), **({} if wr is None else {"VR_INPUT_REPLAY": str(wr / "tape.txt")})})
         _TAPED[entry, reverse] = (wr, wd, c)
     return _TAPED[entry, reverse]
 
@@ -817,7 +823,8 @@ def test_the_game_sees_the_quads_turned_round(tmp_path, romset_zip, saturn_cue, 
     snapshot (attr quad, attr): fresh on every store. The game's own wrong-way warning, which compares that direction with the
     yaw, is never read during either race (its positive control is the next test). Weather Task 7: both races run on this set fed
     the inputs the autopilot gave on the set before the weather (`_taped_direction_race`), and the game's state is that set's
-    pass for pass (on Surfers Road reverse, untaped, the weather set's autopilot steered otherwise and the warning fired)."""
+    pass for pass (on Surfers Road reverse, untaped, the weather set's autopilot steered otherwise and the warning fired). Issue 7:
+    Alpine and Pacific Coast race untaped (`_taped_direction_race`): the reference runs them the old way."""
     from vrtools.arcade import tgp
     from vrtools.arcade.trace import parse_trace
     from vrtools.mame.framerate import parse_pass_log
@@ -829,12 +836,15 @@ def test_the_game_sees_the_quads_turned_round(tmp_path, romset_zip, saturn_cue, 
     quad = {}
     for name, reverse, turn in (("normal", False, 0), ("reverse", True, 0x8000)):
         wr, wd, c = _taped_direction_race(tmp_path, romset_zip, saturn_cue, entry, reverse)
-        ta, tb = (wr / "tape.txt").read_text(), (wd / "tape.txt").read_text()
-        assert len(ta.splitlines()) > 3000 and ta == tb, (name, "the replay did not feed the reference run's inputs")
-        pa, pb = parse_pass_log(wr / "pass.txt"), parse_pass_log(wd / "pass.txt")
-        first = next((k for k, (x, y) in enumerate(zip(pa, pb)) if x != y), None)
-        assert len(pa) > 3000 and len(pa) == len(pb) and first is None, (name, len(pa), len(pb), first,
-                                                                         first is not None and (pa[first][:120], pb[first][:120]))
+        if wr is None:                                          # issue 7: Alpine and Pacific Coast race untaped on this set
+            assert len(parse_pass_log(wd / "pass.txt")) > 3000, (name, "the race is too short")
+        else:
+            ta, tb = (wr / "tape.txt").read_text(), (wd / "tape.txt").read_text()
+            assert len(ta.splitlines()) > 3000 and ta == tb, (name, "the replay did not feed the reference run's inputs")
+            pa, pb = parse_pass_log(wr / "pass.txt"), parse_pass_log(wd / "pass.txt")
+            first = next((k for k, (x, y) in enumerate(zip(pa, pb)) if x != y), None)
+            assert len(pa) > 3000 and len(pa) == len(pb) and first is None, (name, len(pa), len(pb), first,
+                                                                             first is not None and (pa[first][:120], pb[first][:120]))
         _, _, (start, end) = _player(wd)
         lines = [e for e in parse_edges(wd / "edges.txt") if start <= e.frame < end and e.attr_frame]
         for e in lines:
