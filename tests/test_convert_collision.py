@@ -1153,7 +1153,9 @@ def test_no_hole_between_the_centreline_and_the_wall_on_every_course(saturn_cue)
                    "SURFERS OVAL": 1, "SURFERS ROAD": 3}
     SINGLE_MAX = {"ALPINE": 3, "AMAZON FALLS": 5, "DIABLO CANYON": 13, "METROPOLIS": 10, "PACIFIC COAST": 9,
                   "SURFERS OVAL": 3, "SURFERS ROAD": 17}
-    NEAR_KNOWN = {"METROPOLIS": {(177.0, -1.0)}}   # 1 unit wide, 1.5 out, before the fix too (a tarmac slice and a filler)
+    # Two Metropolis holes stay, as on v0.7.1. 177: 1 unit wide, 1.5 out (a tarmac slice and a filler). 61: 2 units wide,
+    # 9.5 out, beside the median at the pits. The late fill keeps the median block, so no filler covers it.
+    NEAR_KNOWN = {"METROPOLIS": {(177.0, -1.0), (61.0, 1.0)}}
     from vrtools.arcade.tgp import SURFACE_WALL
     from vrtools.convert.collision import WALL_MIN_LATERAL, _bboxes, _point_in_xz
     bad = {}

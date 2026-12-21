@@ -3537,16 +3537,11 @@ def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
             tarmac = clip_at_walls(tarmac, walls, hfun, guard=True)              # no tarmac either (a slice's corners 0-1 and 2-3 run across)
             tarmac, coverage["slivers"] = drop_slivers_under_walls(tarmac, walls)   # Phase 22k: nor a sliver wholly under one
             n_tarmac = len(tarmac)
-            on_road = [w for w in walls if _on_tarmac(w, tarmac)]       # a wall on tarmac
-            if on_road:                                                 # goes before the late fill, not after it (below): the
-                walls = [w for w in walls if not _on_tarmac(w, tarmac)]   # late fill took the hole under it for covered, and the
-                coverage["walls_dropped"] += len(on_road); coverage["walls"] = len(walls)   # drop opened it (the median
-            quads = tarmac + kept + walls + rest                        # walls, never checked: Metropolis 61, 9.5 out; 341.5)
+            quads = tarmac + kept + walls + rest
             # Phase 22j: the trim at the drawn faces and the clip under the walls open holes the earlier scan never saw
             # (Diablo's pit mouth: a 3-unit gap on the autopilot's line to the spawn); a point under no quad at all is filled
             quads, n_tarmac, n_late = fill_holes(quads, n_tarmac, dense, hfun, blockers=True, skip_end=START_BAND + COVERAGE_FILL_SPACING,
-                                                 joints=True, step=LATE_HOLE_STEP, n_grass=len(kept))   # (no median block, the
-                                                                                     # median walls cover their own place)
+                                                 blocked=blocked, joints=True, step=LATE_HOLE_STEP, n_grass=len(kept))
             if len(pit_line) >= 2:
                 quads, n_tarmac, n_pit2 = fill_holes(quads, n_tarmac, _resample_open(pit_line, COVERAGE_FILL_SPACING), hfun,
                                                     half_width=PIT_LANE_HALF_WIDTH, blockers=True, blocked=blocked,
