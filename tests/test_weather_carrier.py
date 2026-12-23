@@ -1092,8 +1092,11 @@ def test_the_stub_compares_the_directorys_count():
         carrier.stub_code(0xFFF120, {**lay, "entries": 10}, RAIN_MODES, WEATHER_BYTE).bytes()
 
 
-POLY_FREE_FLOOR = 8_000                 # W7: the polygon ROM's erased run left after the weather: 8 892 bytes measured (8 860 between
-                                        # the cover's objects and the lightning's, 32 at the run's end), the floor about 10 % under it
+POLY_FREE_FLOOR = 2_800                 # W7: the polygon ROM's erased run left after the weather: 8 892 bytes measured on v0.7.1 (8 860
+                                        # between the cover's objects and the lightning's, 32 at the run's end). Issue 7: the new
+                                        # Pacific Coast lap has 81 more road quads, and three checkpoint lettering objects (5 712 bytes)
+                                        # move into that gap (`install_checkpoint_lists` keeps them out of the weather's blocks):
+                                        # 3 180 bytes expected, the floor about 10 % under it
 
 
 def test_the_polygon_roms_room_after_the_weather(romset_zip, saturn_cue):
@@ -1112,4 +1115,5 @@ def test_the_polygon_roms_room_after_the_weather(romset_zip, saturn_cue):
             inside[b.start - run0:b.start - run0 + b.size] = True
     free = int(((poly[run0:] == 0xFF) & ~inside).sum())
     assert len(poly) - run0 == 154_588 and int(inside.sum()) == 145_696
+    print("POLYGON ROM free after the weather", free)
     assert free >= POLY_FREE_FLOOR, free

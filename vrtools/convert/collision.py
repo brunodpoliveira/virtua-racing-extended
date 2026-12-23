@@ -1572,6 +1572,8 @@ def _tarmac_quad_at(col, x: float, z: float) -> int | None:
 PIT_ENTRY_DEPTH = 40.0        # a derived entry quad lies this far into the lane: the mouth's quad can reach onto the main road
                               # (Pacific Coast's is 56 units across; Pascal, rec82: PIT WORK "far outside the pit lane")
 PIT_ENTRY_SPAN = 150.0        # ... and, failing a separated point, no farther than this
+PIT_ENTRY_ROAD_GAP = 10.0     # Issue 7: with PitLane.entry_off_road, a lane point nearer the race line is on the
+                              # race road, not in the lane (Pacific Coast: 0.8-4.3 for 104 units from the mouth, then 30)
 PIT_ENTRY_COVER = 0.9         # the game checks the entry quad and the next: the pair must cover the lane's width (a lane two quads
                               # wide let the car pass beside them) and, where it can, all the tarmac across the lane (Surfers Road's
                               # lane shares open tarmac with the road for 110 units and the car cut in past the pair: rec84)
@@ -1744,6 +1746,13 @@ def pit_entry_quad(sat: SaturnCourse, col, centreline=None, require_pair: bool =
             d_road = float(np.sqrt(((pa[:, 0] - x) ** 2 + (pa[:, 1] - z) ** 2).min()))
             return d_lane < PIT_LANE_HALF_WIDTH and d_lane < d_road
         return any(_point_in_xz(poly, x, z) for poly in lane)
+    # The build's own entry (`pit_entry_pair`'s k, in the coverage report) is the entry.
+    # The search below found another quad when the list order changed: on Surfers Oval the build put its pair 161 units
+    # into the lane, past PIT_ENTRY_SPAN, and the search kept a quad 47 units in whose next quad was a lane quad by chance
+    # (75 % of the lane's width: a car passed beside it). The search stays for a collision without that report.
+    built = (getattr(col, "coverage", None) or {}).get("pit_entry")
+    if require_pair and built is not None and 0 <= built < col.n_tarmac and pair_in_lane(built):
+        return built
     if pit.entry_slice is not None:
         seg = next(s for s in sat.segments if s.index == pit.entry_slice)
         c = seg.corners()
@@ -1769,9 +1778,12 @@ def pit_entry_quad(sat: SaturnCourse, col, centreline=None, require_pair: bool =
         for a, b_ in zip(line, line[1:]):
             cum.append(cum[-1] + math.dist(a, b_))
         far = max(PIT_ENTRY_SPAN, cum[-1] / 2 - PIT_BOX_MIN_RUN)          # short of the box (mid-lane) by the autopilot's run
+        def on_road(p) -> bool:
+            return pit.entry_off_road and float(np.sqrt(((pa[:, 0] - p[0]) ** 2 + (pa[:, 1] - p[1]) ** 2).min())) < PIT_ENTRY_ROAD_GAP
         points = []
         for i in range(1, len(line)):
-            if PIT_ENTRY_DEPTH <= cum[i] <= far and (k := _tarmac_quad_at(col, *line[i])) is not None and pair_in_lane(k):
+            if PIT_ENTRY_DEPTH <= cum[i] <= far and not on_road(line[i]) and (k := _tarmac_quad_at(col, *line[i])) is not None \
+                    and pair_in_lane(k):
                 a, b_ = line[max(0, i - 1)], line[min(len(line) - 1, i + 1)]
                 points.append((i, k, (b_[0] - a[0], b_[1] - a[1])))
         if not points:
@@ -1787,8 +1799,9 @@ def pit_entry_quad(sat: SaturnCourse, col, centreline=None, require_pair: bool =
             if pit_run_coverage(col, run, k, [k + 1] if require_pair else [k]) >= PIT_RUN_COVER:
                 return k
         best = None
+        base = cum[points[0][0]] if pit.entry_off_road else 0.0            # (entry_off_road: the span from the first point off the road)
         for i, k, d in points:                                             # else one where it spans the lane's width
-            if cum[i] > PIT_ENTRY_SPAN and best is not None:
+            if cum[i] - base > PIT_ENTRY_SPAN and best is not None:
                 break
             cover = pit_entry_coverage(sat, col, k, line[i], d)
             if best is None or cover > best[0]:
@@ -1832,9 +1845,21 @@ def pit_box(sat: SaturnCourse, col, centreline) -> tuple[float, float, float, in
         run = math.dist((ex, ez), (x, z))
         return run >= PIT_BOX_MIN_RUN and all(
             _tarmac_quad_at(col, ex + (x - ex) * t / run, ez + (z - ez) * t / run) is not None for t in range(0, int(run) + 1, 4))
-    for j in range(j0, 0, -1):
+
+    def on_the_pair(x, z) -> bool:
+        """Issue 7: the box on the entry quad or its partner. The parked car then stood on the pit quad
+        with a stop left, and the game made a second stop at once (Alpine on the arrows' lap: its entry quad is 111 units long
+        and held the mid-lane box)."""
+        return any(_point_in_xz(col.quads[q].corners, x, z) for q in (k, k + 1) if q < col.n_tarmac)
+    # Issue 7, the second check: the box is past the pair along the lane. A box behind it (Alpine: the
+    # search came back over the long pair to z 322) put the car before the entry quad, and the car made its second stop when
+    # it drove over that quad again. So the first lane point that the box may take is the one after the pair's last.
+    on_pair = [i for i, (x, z) in enumerate(line) if on_the_pair(x, z)]
+    first = 1 + (max(on_pair) if on_pair else min(range(len(line)), key=lambda i: math.dist(line[i], (ex, ez))))
+    # from mid-lane towards the entry, then (none past the pair there) deeper into the lane
+    for j in list(range(j0, first - 1, -1)) + list(range(max(j0 + 1, first), len(line))):
         x, z = line[j]
-        if straight_run_on_tarmac(x, z):
+        if straight_run_on_tarmac(x, z) and not on_the_pair(x, z):
             break
     else:
         raise ConvertError(f"no pit box reachable in a straight line from the pit entry ({ex:.0f}, {ez:.0f})")
@@ -2532,6 +2557,11 @@ def road_verges(tarmac: list[Quad16], pts, height: HeightFn, width: float | list
                 (x0, z0), (dx, dz) = (pts[k], dirs[k]) if isinstance(k, int) else k
                 rx, rz = dz, -dx
                 return (x0 + sign * lat * rx, z0 + sign * lat * rz)
+            def fine_end(k, e):                                   # the tarmac's own end at point k,
+                lat = max(e - VERGE_SCAN_STEP, 0.0)               # between its last sample (e - VERGE_SCAN_STEP) and the
+                while lat + GRASS_FINE_STEP < e and tarmac_h(*at(k % n, lat + GRASS_FINE_STEP)) is not None:   # first open one
+                    lat += GRASS_FINE_STEP
+                return lat
             run_edges = [edges[(p + j) % n][side] for j in range(run + 1)]     # the run and its shared end point
             lo, hi = min(run_edges), max(run_edges)
             width = (min if walls else max)(widths[(p + j) % n][side] for j in range(run + 1))   # Phase 22a: a grass run spans
@@ -2577,9 +2607,22 @@ def road_verges(tarmac: list[Quad16], pts, height: HeightFn, width: float | list
                 # off the grass: one narrow point drew a Diablo run's grass over them); the outer line stays at the widest edge + width. Where the road is wider than the inner line the
                 # grass lies under the tarmac's outer band: the TGP keeps the tarmac there for a car on the road (its height is
                 # nearest; VERGE_SINK sets the grass apart)
-                floor = min(grass_floor(p % n, side), grass_floor(q, side))   # Phase 22c review: narrowed with the lines
-                ep = eq = max(lo - VERGE_SCAN_STEP - GRASS_OVERLAP, min(hi - VERGE_SCAN_STEP, floor))
-                dp = dq = hi - VERGE_SCAN_STEP - ep
+                # Each end takes its own edge. One lateral for both ends (the rule above
+                # on the run's lo and hi) put the grass at the wide end's edge where the road narrows within one step: a
+                # seam of 0.5-2.5 units at the narrow end and the grass over the tarmac at the wide end, both inside the
+                # AI lines (Alpine 407-409, Surfers Oval 244-251, Diablo Canyon 89-91: test_no_hole_between_the_centreline_
+                # and_the_wall and test_verges_never_overlap_the_tarmac). An end whose tarmac ends inside the floor starts
+                # its grass at the tarmac's own end (GRASS_FINE_STEP), so the grass neither overlaps the road nor leaves a seam.
+                # An end outside the floor keeps the run's rule (GRASS_OVERLAP inside the narrowest edge, not inside the floor):
+                # beyond the AI lines the grass may lie under the road's outer band, and its own edge there opened seams
+                # 10-20 units out where the tarmac's edge bends between two points (Alpine 276, 403, 444)
+                def inner(k):
+                    e = edges[k % n][side]
+                    if e - VERGE_SCAN_STEP >= grass_floor(k % n, side):
+                        return max(lo - VERGE_SCAN_STEP - GRASS_OVERLAP, grass_floor(k % n, side))
+                    return fine_end(k, e)
+                ep, eq = inner(p), inner(q)
+                dp, dq = hi - VERGE_SCAN_STEP - ep, hi - VERGE_SCAN_STEP - eq
             def step_quad(ep, eq, dp, dq, w, A=None, B=None):
                 """The step's quad from end A (default p) to end B (default q), inner laterals ep, eq, outer ones ep + w + dp,
                 eq + w + dq."""
@@ -2771,6 +2814,7 @@ def _racing_line_samples(pts, dense: bool = True) -> np.ndarray:
 
 GRASS_CHORD_TOL = 0.15         # Phase 25: a grass run ends where the road's edge leaves the straight line between its ends by more (see test)
 GRASS_WIDTH_TOL = 1.0          # Phase 22a: a grass run spans widths this far apart (it takes the widest: no gap before a wall)
+GRASS_FINE_STEP = 0.05         # an end of a grass step inside the floor starts at the tarmac's own end, found this finely
 GRASS_CLEARANCE = 0.5          # Phase 22a: grass over tarmac is dropped only this near a racing line (walls: WALL_CLEARANCE).
                                # Narrowed by a drawn barrier, a grass step's centre lies on the tarmac of a wider neighbour
                                # point and its inner line (GRASS_FLOOR) within 3 of the +8 line: dropped, a 4-unit hole
@@ -3196,6 +3240,9 @@ HOLE_MAX_SPAN = 30.0           # Phase 22n: a cluster of holes wider ACROSS the 
 
 
 PIT_LANE_HALF_WIDTH = 20.0     # the pit lanes are scanned for holes this far either side of their line (the mouth's merge wedge)
+HOLE_FINE_STEP = 0.05          # a late filler's side next to grass or a wall is found this finely
+LATE_HOLE_STEP = 0.5           # the late pass on the lap scans this finely (at HOLE_SCAN_STEP a seam under half a
+                               # unit wide between the grass and the tarmac lay between its samples: test_no_hole_between_..._wall)
 
 
 def _resample_open(line, spacing: float):
@@ -3217,7 +3264,8 @@ def _resample_open(line, spacing: float):
 
 def fill_holes(quads: list[Quad16], n_tarmac: int, pts, height: HeightFn, half_width: float = COVERAGE_HALF_WIDTH,
                step: float = HOLE_SCAN_STEP, blockers: bool = False, skip_end: float = 0.0,
-               shift: list[float] | None = None, blocked: Callable[[float, float], bool] | None = None) -> tuple[list[Quad16], int, int]:
+               shift: list[float] | None = None, blocked: Callable[[float, float], bool] | None = None,
+               joints: bool = False, n_grass: int | None = None) -> tuple[list[Quad16], int, int]:
     """Scan the road band (`pts` every COVERAGE_FILL_SPACING, +-half_width + 1 across, moved sideways by `shift[k]`
     where given: Phase 22n) every `step` units along and
     across; cluster the points no tarmac quad contains; cover each cluster with a tight filler in the road's frame
@@ -3236,9 +3284,10 @@ def fill_holes(quads: list[Quad16], n_tarmac: int, pts, height: HeightFn, half_w
 
     def covered(x, z):
         return any(_point_in_xz(scan[i].corners, x, z) for i in grid.get((int(x // CELL), int(z // CELL)), ()))
-    n = len(pts); dirs = _dirs(pts)
+    n = len(pts); dirs = _dirs(pts); smooth = _smooth_dirs(pts) if joints and n > 4 else dirs
     holes = []                                                         # (x, z, dx, dz, lap point)
     across = int(half_width / step)
+    lats = [t * step for t in range(-across, across + 1)]
     spacing = math.dist(pts[0], pts[1]) if n > 1 else 1.0
     keep_out = int(math.ceil(skip_end / spacing)) if skip_end > 0 else 0   # the start-line band (Phase 11: the last point's
     for k in range(n):                                                 # band must lie under no other quad; a late filler there
@@ -3253,10 +3302,16 @@ def fill_holes(quads: list[Quad16], n_tarmac: int, pts, height: HeightFn, half_w
         sh = shift[k] if shift is not None else 0.0                 # the band around the shifted lines
         for j in range(m):
             cx, cz = ax + dx * seg * j / m, az + dz * seg * j / m
-            for t in range(-across, across + 1):
-                x, z = cx - dz * (t * step + sh), cz + dx * (t * step + sh)
+            for lat in lats:
+                x, z = cx - dz * (lat + sh), cz + dx * (lat + sh)
                 if not covered(x, z) and not (blocked is not None and blocked(x, z)):   # Phase 22p: a median block is no hole
                     holes.append((x, z, dx, dz, k))
+        if joints:                                                     # the segments' scan
+            jx, jz = smooth[k]                                         # lines leave a wedge open at each joint on the outside
+            for lat in lats:                                           # of a bend (about lateral x turn: 0.8 units at 9 out on
+                x, z = ax - jz * (lat + sh), az + jx * (lat + sh)      # a 5-degree joint, Surfers Oval 256.5); the late pass
+                if not covered(x, z) and not (blocked is not None and blocked(x, z)):   # also scans the line through the
+                    holes.append((x, z, jx, jz, k))                    # point along the smoothed direction
     if not holes:
         return quads, n_tarmac, 0
     # clusters by proximity
@@ -3299,6 +3354,20 @@ def fill_holes(quads: list[Quad16], n_tarmac: int, pts, height: HeightFn, half_w
         lats = [(holes[i][0] - x0) * nx + (holes[i][1] - z0) * nz for i in members]
         a0, a1 = min(alongs) - HOLE_MARGIN, max(alongs) + HOLE_MARGIN
         l0, l1 = min(lats) - HOLE_MARGIN, max(lats) + HOLE_MARGIN
+        if blockers and n_grass:                                       # the late filler
+            def grass_at(a, l, sgn):                                   # stops where grass starts across the road
+                for j in range(1, int(round((HOLE_MARGIN + step) / HOLE_FINE_STEP)) + 1):   # (its HOLE_MARGIN over the grass
+                    lat = l + sgn * j * HOLE_FINE_STEP                 # put an AI line under the filler and the grass at
+                    x, z = x0 + dx * a + nx * lat, z0 + dz * a + nz * lat   # one height: the TGP keeps the later entry, the
+                    ids = [i for i in grid.get((int(x // CELL), int(z // CELL)), ()) if _point_in_xz(scan[i].corners, x, z)]
+                    if ids:                                            # grass); the margin over tarmac stays, and over a
+                        return lat if all(n_tarmac <= i < n_tarmac + n_grass for i in ids) else None   # wall (`n_grass`:
+                return None                                            # the grass quads after the tarmac; a filler under a
+                                                                       # wall drops it, Phase 22k: Diablo's pit lane)
+            outer = [grass_at(a, l, 1.0) for a, l in zip(alongs, lats) if l >= max(lats) - step]
+            inner_ = [grass_at(a, l, -1.0) for a, l in zip(alongs, lats) if l <= min(lats) + step]
+            l1 = max(min([l1] + [b for b in outer if b is not None]), max(lats) + HOLE_FINE_STEP)   # (never off its own holes)
+            l0 = min(max([l0] + [b for b in inner_ if b is not None]), min(lats) - HOLE_FINE_STEP)
         # the neighbour that lends its place in the list and its height: the nearest tarmac quad heading the hole's way
         # (within 60 degrees); the nearest of all can be the other leg where the road passes near itself, and a filler
         # credited that leg's road point threw the cars' lap position back (test_each_course_races_on_its_own_tables)
@@ -3334,6 +3403,18 @@ def fill_holes(quads: list[Quad16], n_tarmac: int, pts, height: HeightFn, half_w
     for i, q in enumerate(tarmac):
         out.append(q); out.extend(added.get(i, ()))
     return out + rest, len(out), sum(len(v) for v in added.values())
+
+
+NOISE = 1e-12                  # a quad's coordinate under this (world units) is a zero with rounding left in it
+
+
+def without_noise(quads: list[Quad16]) -> list[Quad16]:
+    """The quads with every coordinate under NOISE exactly 0.0. A zero worked out from sines and divisions keeps the last digits
+    of the machine's maths library (30 words of the first set, 1e-16 or smaller, differed between a Mac and Linux), so without
+    this the same discs gave another set on another machine."""
+    def clean(p):
+        return tuple(0.0 if abs(v) < NOISE else v for v in p)
+    return [Quad16(tuple(clean(c) for c in q.corners), clean(q.centre), q.attr) for q in quads]
 
 
 def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
@@ -3489,10 +3570,12 @@ def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
             quads = tarmac + kept + walls + rest
             # Phase 22j: the trim at the drawn faces and the clip under the walls open holes the earlier scan never saw
             # (Diablo's pit mouth: a 3-unit gap on the autopilot's line to the spawn); a point under no quad at all is filled
-            quads, n_tarmac, n_late = fill_holes(quads, n_tarmac, dense, hfun, blockers=True, skip_end=START_BAND + COVERAGE_FILL_SPACING, blocked=blocked)
+            quads, n_tarmac, n_late = fill_holes(quads, n_tarmac, dense, hfun, blockers=True, skip_end=START_BAND + COVERAGE_FILL_SPACING,
+                                                 blocked=blocked, joints=True, step=LATE_HOLE_STEP, n_grass=len(kept))
             if len(pit_line) >= 2:
                 quads, n_tarmac, n_pit2 = fill_holes(quads, n_tarmac, _resample_open(pit_line, COVERAGE_FILL_SPACING), hfun,
-                                                    half_width=PIT_LANE_HALF_WIDTH, blockers=True, blocked=blocked)
+                                                    half_width=PIT_LANE_HALF_WIDTH, blockers=True, blocked=blocked,
+                                                    n_grass=len(kept))
                 n_late += n_pit2
             coverage["holes_late"] = n_late
             # Phase 22k: a late filler can land under a wall (Diablo's pit lane at 39-40 out from points 23 and 450: the main
@@ -3526,7 +3609,7 @@ def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
             first = n_tarmac + coverage["verges"]
             surface[first:first + n_walls] = bytes([SURFACE_WALL] * n_walls)
         surface = bytes(surface)
-    col = Collision(lists, quads, surface, removed, dropped, coverage=coverage, lanes=lanes)
+    col = Collision(lists, without_noise(quads), surface, removed, dropped, coverage=coverage, lanes=lanes)
     _LANES = None
     _SHIFT = None
     _NAMED = ()

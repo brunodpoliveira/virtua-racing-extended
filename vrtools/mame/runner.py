@@ -176,15 +176,21 @@ def _sweep_once(d: Path) -> None:
             shutil.rmtree(p, ignore_errors=True)
 
 
+def headless_env() -> dict[str, str]:
+    """This process's environment with SDL's dummy video driver (SDL 3's and SDL 2's name) unless it names one: with `-video none`
+    alone macOS still takes every MAME for an app, which comes to the front. For every start of `mame_command`."""
+    return {"SDL_VIDEO_DRIVER": "dummy", "SDL_VIDEODRIVER": "dummy", **os.environ}
+
+
 def script_env(env: dict[str, str] | None = None) -> dict[str, str]:
     """The environment a run's scripts get (`run_mame`'s docstring): this process's, VR_LUA_DIR, VR_REVERSE_TABLE, the COURSE
     WEATHER and CAR SELECT screens' places and first words; `env` overrides any of them (linked play: `ring.run_ring` gives every
-    cabinet the same)."""
+    cabinet the same). On top of `headless_env`."""
     from vrtools.arcade.cars import layout as cars_layout, screen as cars_screen
     from vrtools.arcade.directory import directory_layout
     from vrtools.arcade.weather import screen as weather_screen
     from vrtools.arcade.weather.layout import block as weather_block
-    return {**os.environ, "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
+    return {**headless_env(), "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
             "VR_WEATHER_SELECT": f"{weather_block('screen code').start:x}",
             "VR_WEATHER_WORD": f"{int.from_bytes(weather_screen.SIGNATURE, 'little'):x}",
             "VR_CARSEL_SELECT": f"{cars_layout.block('cars screen').start:x}",

@@ -96,3 +96,38 @@ def test_a_picture_blob_lays_out_its_parts():
     assert len(blob) == rec.map_addr + 672 - 0x1000 and (rec.a_dst, rec.a_chosen_addr, rec.a_grey_addr) == (0, 0, 0)
     assert list(struct.unpack_from("<48H", blob, rec.grey_addr - 0x1000)) == grey(p.palettes)
     assert list(struct.unpack_from("<336H", blob, rec.map_addr - 0x1000)) == p.map
+
+
+def test_quantise_never_merges_a_kept_tile():
+    """Issue 7: Pacific Coast's turned picture needed more tiles, and the merge drew its S with the C
+    tile ("PACIFIC COACT"). The tiles of the name (`keep`) are never merged: each of them keeps its own character. Here 20
+    letter-like tiles (black and white, each another pattern) stand among noise, with room for 60 characters only."""
+    from vrtools.arcade.picture import quantise
+    rng = np.random.default_rng(7)
+    rgb = rng.integers(0, 256, (168, 128, 3), dtype=np.uint8)
+    keep = np.zeros(336, bool)
+    for t in range(20):
+        r, c = divmod(t, 16)
+        rgb[r * 8:r * 8 + 8, c * 8:c * 8 + 8] = rng.integers(0, 2, (8, 8, 1)) * 248
+        keep[t] = True
+    merged = quantise(rgb, max_chars=60)
+    kept = quantise(rgb, max_chars=60, keep=keep)
+    assert len({merged.map[t] for t in range(20)}) < 20                    # without `keep` the merge joins some of them
+    assert len({kept.map[t] for t in range(20)}) == 20                     # with it each has its own character
+    assert len(set(kept.map)) <= 60 + 20
+
+
+def test_keep_changes_nothing_when_the_merge_keeps_those_tiles():
+    """The review of pull request 14: `keep` gave every picture of every set another merge, so the PS2 Tracks set moved. Now a
+    palette whose merge draws each kept tile with its own character keeps that merge. Here the kept tiles are the ones that the
+    merge without `keep` leaves alone on their character: with `keep` the picture is the same, byte for byte."""
+    from collections import Counter
+    from vrtools.arcade.picture import quantise
+    rng = np.random.default_rng(7)
+    rgb = rng.integers(0, 256, (168, 128, 3), dtype=np.uint8)
+    merged = quantise(rgb, max_chars=60)
+    count = Counter(merged.map)
+    keep = np.array([count[local] == 1 for local in merged.map])
+    assert 0 < keep.sum() and len(count) < 336                             # some tiles alone, and the merge joined others
+    kept = quantise(rgb, max_chars=60, keep=keep)
+    assert (kept.chars, kept.palettes, kept.map) == (merged.chars, merged.palettes, merged.map)

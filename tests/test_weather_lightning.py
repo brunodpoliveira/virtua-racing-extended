@@ -30,7 +30,7 @@ from tests.test_weather_rain import HEAVY6, NAMES, POST_MOVE_MAX_US, RACES, _id,
 STRESS = (0.4, 1.2)                     # the stress build's interval (the prototype's out/p60stress)
 STRESS_SECONDS = 90
 COVER_ENTRIES = (6, 3)                  # the join: the real cover's flagged stretches, Metropolis (its long tunnel 251-311, the roof by
-                                        # the pits 50-62) and Alpine (its tunnel 108-146), on the stress runs of those courses
+                                        # the pits 50-62) and Alpine (its tunnel 136-174), on the stress runs of those courses
 DENSE = ((1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1),)    # 5 onsets in 13 logic frames (the prototype's out/p60ruletest)
 END_AFTER = 634                         # the clock out this many frames after the race start: the race ends right after a white-out pass
 END_INPUT = "2900:Coin 1:10;2950:1 Player Start:10"   # then a coin and START in the results: the next game's selections
@@ -297,8 +297,8 @@ def test_the_bolt_colours_are_the_prototypes(romset_zip, saturn_cue):
 
 # the prototype's grids (spike 60's height_grid, spike 70's encode_grids) on this branch's set: sha256[:12] of this branch's blobs,
 # checked equal cell for cell against the prototype's by out/p80l/scripts/grids_proto.py
-GRID_SHA = ("881eef8818ed", "b7adac03972d", "c41a9ee27ade", "00dfd16f4b0e", "066d406ff37e", "ec69015094a6", "740a772e7786",
-            "6a4f3a5790e8", "4e5e3d79d3bb", "ad3780980f19")
+GRID_SHA = ("881eef8818ed", "b7adac03972d", "c41a9ee27ade", "3eb860068345", "066d406ff37e", "ec69015094a6", "740a772e7786",
+            "22163b1ac295", "4e5e3d79d3bb", "ad3780980f19")   # issue 7: Alpine (3) and Pacific Coast (7) turned (00dfd16f4b0e, 6a4f3a5790e8 before)
 
 
 def test_the_grids(romset_zip, saturn_cue):

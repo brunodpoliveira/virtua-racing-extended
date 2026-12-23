@@ -533,3 +533,17 @@ def test_a_missing_input_skips_or_fails(tmp_path, monkeypatch):
     disc.write_text("x")
     monkeypatch.setenv("VR_PS2_DISC", str(disc))
     assert required_ps2_disc() == disc
+
+
+def test_a_headless_run_is_never_an_app_on_the_screen(monkeypatch):
+    """`-video none` draws nothing, but SDL still registered every test's MAME with macOS as an app: it came to the front and took
+    the keyboard. With SDL's dummy video driver it is no app at all (23 Dec 2026: battery RAM and snapshot byte for byte the same).
+    Both spellings: SDL 3's and SDL 2's. One set in the caller's environment, or in `env`, stays."""
+    from vrtools.mame.runner import script_env
+    for name in ("SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER"):
+        monkeypatch.delenv(name, raising=False)
+    env = script_env()
+    assert env["SDL_VIDEO_DRIVER"] == env["SDL_VIDEODRIVER"] == "dummy"
+    assert script_env({"SDL_VIDEO_DRIVER": "cocoa"})["SDL_VIDEO_DRIVER"] == "cocoa"
+    monkeypatch.setenv("SDL_VIDEODRIVER", "x11")
+    assert script_env()["SDL_VIDEODRIVER"] == "x11"

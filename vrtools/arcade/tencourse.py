@@ -17,7 +17,7 @@ from typing import NamedTuple
 from pathlib import Path
 
 from vrtools.arcade.lettering import letters
-from vrtools.arcade.picture import RECORD_BYTES, encode_record, free_runs, original_map, original_record, picture_blob, quantise
+from vrtools.arcade.picture import PICTURE_CHARS, RECORD_BYTES, encode_record, free_runs, original_map, original_record, picture_blob, quantise
 from vrtools.arcade.backdrop import GFX_MAGIC, ArcadePanorama, encode_panorama, read_panorama
 from vrtools.arcade.blob import build_course_blob, build_variant_blob, place_blob
 from vrtools.arcade.course import BANK_SIZE, CODE_FREE, COURSE_BANK, WINDOW, course_entry_at, decode_pointer_block, road_centreline, road_lines
@@ -82,6 +82,8 @@ class CoursePlan:
     pace: float = 1.0             # scales the opponents' performance floats (playtesting knob)
     banking: bool = False         # collision quads tilted by the ground mesh (Phase 9 A/B: see docs/spike/2026-11-balance.md)
     backdrop: bool = True         # Phase 18b: the course's own Saturn backdrop (False: the host bank's)
+    backdrop_align: bool = False  # Issue 7: the backdrop's column offset rounded to a whole 8-column tile
+                                  # (column_offset_for); at most 4 columns, 0.7 deg: the encoded panorama can be 3.7 KB smaller
     camber: bool = True           # collision quads tilted by the slice normal's camber (profile.arc_height): the player's car banks with
                                   # the road (Phase 16 recon §2: its roll +0x2e followed a 13 deg tilt in the quads)
     lane_points: tuple = ()       # Phase 22c: (first, last) centreline points where the AI lines narrow and the walls may come in to a
@@ -132,21 +134,25 @@ BANK_ONE_GRID = (0,                              # the player
 METROPOLIS_PAIRS = (0, 7, 2, 3, 5, 5, 6, 7)
 
 # Phase 29 (docs/spike/2026-11-phase29-alpine-trees-findings.md): Big Forest's tree on Alpine
-# along road points 400-449, the recon's lightest stretch, only where the Saturn draws ground beyond the walls that `props.plant`
+# along road points 400-449 (276-325 on the lap of issue 7), the recon's lightest stretch, only where the Saturn draws ground beyond the walls that `props.plant`
 # accepts. Points 410-438 have none on either side (the road runs on a causeway over the backdrop's fill; the Saturn's own giant pines
 # there stand 25 units below the road over nothing), and the hillsides right of 400-418 are too steep: the trees stand on the snow
 # crests left of 406-408 and 439-449 (about 25 units above the road) and on the flat ground right of 448-449 (at the road's height or
 # 6-12 below it). Chosen by out/p29's picker (seed 38): every site 2.5 units along and 1 unit across that `props.plant` accepts,
 # visited in a random order biased towards the road, each kept when it stands a random 7.5-12 units (Big Forest's own trees: nearest
 # neighbour p5 7.4, median 9.3) from every tree kept before; headings random in 5-degree steps (seed 2029).
+# Issue 7: the lap now runs the other way (lap.BACKWARD_FILES). The same sites, numbered on the new
+# lap (points 276-325, offset and along measured on it), each heading turned -90 degrees with the course's new placement. The
+# collision of the new lap differs a little: two sites (at 322 and 281) moved 0.75 and 2.25 units further from the road to keep
+# PROP_CLEAR, and the site at 284 (old 446) is gone: moved clear, it stood on a slope. 20 trees.
 ALPINE_TREES = (
-    Planting(406, -39.0, 315.0, along=0.0), Planting(408, -37.0, 305.0, along=0.0), Planting(439, -68.0, 110.0, along=7.5),
-    Planting(440, -75.0, 110.0, along=0.0), Planting(440, -59.0, 260.0, along=0.0), Planting(440, -50.0, 330.0, along=7.5),
-    Planting(446, -41.0, 335.0, along=7.5), Planting(447, -56.0, 85.0, along=5.0), Planting(447, -45.0, 180.0, along=7.5),
-    Planting(448, -66.0, 200.0, along=2.5), Planting(448, -73.0, 335.0, along=7.5), Planting(448, 57.0, 255.0, along=7.5),
-    Planting(448, 68.0, 295.0, along=7.5), Planting(448, 79.0, 250.0, along=7.5), Planting(449, 62.0, 315.0, along=0.0),
-    Planting(449, -67.0, 340.0, along=2.5), Planting(449, 52.0, 140.0, along=2.5), Planting(449, -58.0, 160.0, along=5.0),
-    Planting(449, 70.0, 15.0, along=5.0), Planting(449, 79.0, 325.0, along=5.0), Planting(449, 44.0, 60.0, along=7.5),
+    Planting(325, 39.0, 225.0, along=-2.3), Planting(322, 37.75, 215.0, along=3.8), Planting(290, 66.1, 20.0, along=-2.3),
+    Planting(289, 70.4, 20.0, along=-0.9), Planting(289, 54.8, 170.0, along=2.8), Planting(289, 44.3, 240.0, along=-2.5),
+    Planting(281, 42.1, 355.0, along=0.2), Planting(281, 33.45, 90.0, along=3.1), Planting(277, 37.9, 110.0, along=3.2),
+    Planting(276, 36.5, 245.0, along=1.7), Planting(284, -69.8, 165.0, along=-6.1), Planting(284, -80.5, 205.0, along=-3.5),
+    Planting(284, -91.2, 160.0, along=-0.9), Planting(283, -78.8, 225.0, along=-7.5), Planting(279, 45.5, 250.0, along=-1.3),
+    Planting(282, -69.0, 50.0, along=9.3), Planting(279, 36.6, 70.0, along=1.6), Planting(282, -87.1, 285.0, along=10.1),
+    Planting(282, -96.0, 235.0, along=11.8), Planting(282, -62.0, 330.0, along=2.9),
 )
 
 # Phase 34 (Pascal, 16 Nov, after one 28-s run of the set out/p34play3: "those ones are great keep saturn"; a keep, not the word to merge;
@@ -189,7 +195,8 @@ METROPOLIS_FAR = (FarCopy(215, (183,), 15.0, within=METROPOLIS_FRONT, faces=30),
 
 COURSES: list[CoursePlan] = [
     CoursePlan("ALPINE00/TRCKALPN", "ALPINE", 3, 3, 2, 0, reverse=True, props=((BIG_FOREST_TREE, ALPINE_TREES),),
-               tunnels=((108, 146),)),                                           # Phase 37: the mountain tunnel   # Phase 29 prototype
+               tunnels=((136, 174),)),                                           # Phase 37: the mountain tunnel   # Phase 29 prototype
+                                                                                 # (issue 7: 108-146 on the old lap; the roof's quads)
     CoursePlan("AMAZON00/TRCKAMAZ", "AMAZON FALLS", 1, 4, 0, 1, lane_points=((152, 191), (20, 37)), flag_start=0,   # first corner's curbs
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                                        # (p22play29: 29-68 from the old start, 207 points
                                                                                                    # before the flag); v0.1.1 (Pascal, rec120): the pit
@@ -205,6 +212,9 @@ COURSES: list[CoursePlan] = [
                tunnels=((50, 62), (251, 311))),                 # Phase 37: the roofed road beside the pit lane (the lane's quads
                                                                 # under the same roof are credited to the same points), the long tunnel
     CoursePlan("PACCOAST/TRCKPACC", "PACIFIC COAST", 1, 7, 0, 1, time_factor=1.15,   # Phase 22p: the clock (128 units left, every
+               backdrop_align=True,     # Issue 7: the lap now runs the arrows' way and starts at the START
+                                        # gate; its line cuts the road beside the pit lane into 728 quads (81 more), and bank 1
+                                        # was 624 bytes short of Bay Bridge's reverse block: the aligned backdrop is 2452 smaller
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                       # other course 300-650; Metropolis 71)
     CoursePlan("SPEEDWAY/TRCKSPEE", "SURFERS OVAL", 1, 8, 0, 0, min_coverage=0.8, flag_start=5,   # the file carries an unused infield;
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                                       # 22l: at the flag the road reaches 992 of 970 (5: 954; 6-7 re-aim to 1221)
@@ -257,12 +267,15 @@ BACKDROP_V_SCALE = 1.46
 BACKDROP_FILL_CODE = TOP_CODE + 1
 
 
-def column_offset_for(sat: SaturnCourse, min_coverage: float) -> int:
+def column_offset_for(sat: SaturnCourse, min_coverage: float, align: bool = False) -> int:
     """Arcade column of the Saturn panorama's x 0: the arcade heading of the Saturn lap's start direction (the lap
-    ordered from slice 0, under the current placement) / 32, less 8 to centre the two fields of view (496/2 − 1.6 × 160)."""
+    ordered from slice 0, under the current placement) / 32, less 8 to centre the two fields of view (496/2 − 1.6 × 160).
+    `align` (issue 7): rounded to the nearest multiple of 8, a whole tile. The encoded size repeats every 8
+    columns, and the aligned offset gave the smallest Pacific Coast panorama (87248 bytes; 89700-91300 at the other 7)."""
     cl = centreline(order_slices(sat, start_slice=0, min_coverage=min_coverage))
     heading = (heading_word(cl[1][0] - cl[0][0], cl[1][1] - cl[0][1]) >> 16) * 4
-    return heading // 32 - 8
+    offset = heading // 32 - 8
+    return (offset + 4) // 8 * 8 if align else offset
 
 
 def backdrop_for(rs: RomSet, bank: int, sat_pano: SaturnPanorama, column_offset: int) -> tuple[ArcadePanorama, dict]:
@@ -577,10 +590,12 @@ def install_checkpoint_lists(rs: RomSet, originals: list[CourseEntry10]) -> None
     """Stage 2: the lettered checkpoint lists at `checkpoint_lists`' addresses (in place; `gantry.install_checkpoint_lettering`:
     their lettering objects first-fit in free polygon ROM). Called AFTER every other writer of the polygon ROM (the far copies,
     Phase 31), so that everything else of the set lies where it lies without them. PatchError when less than POLY_FLOOR_BYTES
-    of polygon ROM would stay free."""
+    of polygon ROM would stay free. Issue 7: never in the weather's polygon blocks (the weather screen refuses them written)."""
     from vrtools.arcade.gantry import install_checkpoint_lettering
+    from vrtools.arcade.weather import layout as weather_layout
+    held = [(b.start, b.size) for b in weather_layout.blocks() if b.space == "polygon"]
     for objects, addr in checkpoint_lists(rs, originals).items():
-        install_checkpoint_lettering(rs, addr, objects)
+        install_checkpoint_lettering(rs, addr, objects, exclude=held)
     if poly_budget(rs) < POLY_FLOOR_BYTES:
         raise PatchError(f"the checkpoint gantries' lettering leaves less than {POLY_FLOOR_BYTES} bytes of polygon ROM free")
 
@@ -919,8 +934,13 @@ class CourseCollision(NamedTuple):
     pts: list                  # centreline(lap): the resampling road_tables uses
 
 
+# The heavy steps of a course, made ahead by `precompute.precompute` in a process per
+# course: name -> precompute.Heavy. `convert_course` takes its course's entry out; without one it computes as before.
+PRECOMPUTED: dict = {}
+
+
 def course_collision(sat: SaturnCourse, pl, template: int, min_coverage: float = 0.98, merge: bool = True, banking: bool = False,
-                     camber: bool = True, lane_points: tuple = ()) -> CourseCollision:
+                     camber: bool = True, lane_points: tuple = (), precomputed=None) -> CourseCollision:
     """The lap, heights and collision `convert_course` builds for `sat` at the placement `pl` (`course_placement`); called inside
     `placed(pl.angle, pl.tx, pl.tz)`. Shared with the tests that need the build's own collision (the pit quads go into the ROM by
     index; the final review of Phase 26 stage 4)."""
@@ -931,8 +951,10 @@ def course_collision(sat: SaturnCourse, pl, template: int, min_coverage: float =
     heights = road_profile(sat, lap)
     hfn = banked_height(lap, heights, mesh_height(_ground_quads(sat))) if banking else \
         arc_height(lap, heights, sat.segments, camber=camber, ground=sat)           # Phase 16 (22a: the drawn banking): the arc profile (no 2-D steps) + the camber
-    col, cells = saturn_collision(sat, hfn, lap=lap, merge=merge, cover=True, lane_points=lane_points,   # every AI line on tarmac (Phase 11)
-                                  grid_clear=GRID_CLEAR_OF_COURSE[COURSE_OF_TEMPLATE[template]])   # 22n: the lines keep still at the grid
+    # (`precomputed`: this very call's (col, cells), made in another process; the height function, a closure, is made here)
+    col, cells = precomputed if precomputed is not None else \
+        saturn_collision(sat, hfn, lap=lap, merge=merge, cover=True, lane_points=lane_points,   # every AI line on tarmac (Phase 11)
+                         grid_clear=GRID_CLEAR_OF_COURSE[COURSE_OF_TEMPLATE[template]])   # 22n: the lines keep still at the grid
     pts = centreline(lap)                                                       # the same resampling road_tables uses
     return CourseCollision(lap, sat, hidden_gates, heights, hfn, col, cells, pts)
 
@@ -950,7 +972,7 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
                    min_coverage: float = 0.98, merge: bool = True, thin: float = 0.0, terrain_thin: float = 0.0, race_blob: int | None = None,
                    laps: int = 5, time_factor: float = 1.0, pace: float = 1.0, spawn_list: int | None = None,
                    banking: bool = False, camber: bool = True, backdrop: bool = True, saturn_cue: Path | None = None,
-                   lane_points: tuple = (), flag_start: int | None = None, reverse: bool = False,
+                   backdrop_align: bool = False, lane_points: tuple = (), flag_start: int | None = None, reverse: bool = False,
                    reverse_pairs: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 6, 7),
                    reverse_grid: tuple[int, ...] | None = None, start_gantry_list: int | None = None,
                    props: tuple = (), far_copies: tuple = (), tunnels: tuple = ()) -> tuple[RomSet, Converted]:
@@ -976,9 +998,11 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
     PatchError names the course when its collision or blob does not fit."""
     host = HOST_OF_BANK[bank]
     pl = course_placement(rs, sat, template, min_coverage=min_coverage, flag_start=flag_start)
+    heavy = PRECOMPUTED.pop(name, None) if merge else None                      # (made ahead with the build's own arguments)
     with placed(pl.angle, pl.tx, pl.tz):
         lap, sat, hidden_gates, heights, hfn, col, cells, pts = course_collision(
-            sat, pl, template, min_coverage=min_coverage, merge=merge, banking=banking, camber=camber, lane_points=lane_points)
+            sat, pl, template, min_coverage=min_coverage, merge=merge, banking=banking, camber=camber, lane_points=lane_points,
+            precomputed=heavy.collision if heavy else None)
         pit_quad = pit_entry_quad(sat, col, pts)                                # Phase 22f: the pit lane's mouth, else none; Phase 22i:
         box = pit_box(sat, col, pts) if pit_quad is not None else None          # the pit sequence parks the car at the course's own box
         if pit_quad is not None and not pit_lane_of(sat).pit_stop:
@@ -995,7 +1019,8 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
             out, cell_map = install_collision(rs, col, tgp_slot, cell_offsets=cells)      # refuses original or taken slots
             gfx_dir, backdrop_report = None, None
             if backdrop and saturn_cue is not None:
-                pano, backdrop_report = backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage))
+                pano, backdrop_report = heavy.backdrop if heavy and heavy.backdrop else \
+                    backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage, backdrop_align))
                 out, image = place_blob(out, bank, lambda b: encode_panorama(pano, b)[0])
                 blob, gfx_dir = encode_panorama(pano, image)                                # the directory follows GFX_MAGIC
                 backdrop_report["bytes"] = len(blob)
@@ -1111,12 +1136,16 @@ def build_all(rs: RomSet, saturn_cue: Path, plans: list[CoursePlan] = COURSES) -
     from vrtools.arcade.gantry import install_start_gantry
     out, converted = install_dirscreen_block(rs), []                           # Phase 26 stage 3 (D11): before every first-fit writer
     gantry_list = start_gantry_address()
+    from vrtools.arcade.precompute import precompute, progress                  # the heavy steps, a process per course
+    precompute(rs, saturn_cue, plans)
     for k, p in enumerate(plans):
+        progress(f"writing course {k + 1} of {len(plans)}: {p.name}")
         sat = load_saturn_course(saturn_cue, p.path)
         out, c = convert_course(out, sat, p.name, p.bank, p.tgp_slot, p.template, tile_table_address(k), label=p.label,
                                 min_coverage=p.min_coverage, thin=p.thin, terrain_thin=p.terrain_thin, race_blob=race_blob_address(k), laps=p.laps,
                                 time_factor=p.time_factor, pace=p.pace, spawn_list=spawn_list_address(k), banking=p.banking, camber=p.camber,
-                            backdrop=p.backdrop, saturn_cue=saturn_cue, lane_points=p.lane_points, flag_start=p.flag_start,
+                            backdrop=p.backdrop, saturn_cue=saturn_cue, backdrop_align=p.backdrop_align, lane_points=p.lane_points,
+                                flag_start=p.flag_start,
                                 reverse=p.reverse, reverse_pairs=p.reverse_pairs, reverse_grid=p.reverse_grid,
                                 start_gantry_list=gantry_list, props=p.props, far_copies=p.far_copies, tunnels=p.tunnels)
         converted.append(c)
@@ -1238,7 +1267,7 @@ def annex_regions() -> list[tuple[int, int]]:
     return [(directory_layout()["end"], origpic_address()), (COLOUR_RUN_TAIL[0], dirscreen_block()[0])]
 
 
-def reverse_annex(rs: RomSet, count: int) -> dict[str, int]:
+def reverse_annex(rs: RomSet, count: int, exclude=()) -> dict[str, int]:
     """Phase 26: room for `count` reverse variants in the program ROM: their 64-byte load records from "load", their maps
     records from "maps" = load + maps_offset() (the routines reach a maps record at R8 + maps_offset(), a variant's as a
     directory entry's), their race blobs from "race", up to "end"; record k at + LOAD_SIZE * k, blob k at + RACE_BLOB_BYTES * k.
@@ -1257,13 +1286,14 @@ def reverse_annex(rs: RomSet, count: int) -> dict[str, int]:
       tail; no object record's colour range reaches the tail (rom/texscan.py; `max_colour_entry` checks the set's).
     Called after every other writer of these regions (build_all's tile tables, race blobs, spawn lists and colour words, the
     select pictures), and the directory image ends before the first, so nothing written later lands on it. PatchError with
-    the sizes and the regions when none holds it."""
+    the sizes and the regions when none holds it. `exclude` (issue 7): (start, size) spans cut out of the regions (the
+    weather's program blocks: they are still erased here, and the weather is written last)."""
     if not (1 <= count and LOAD_SIZE * count <= maps_offset()):
         raise PatchError(f"{count} reverse variants: the load records would run into the maps records ({maps_offset()} bytes apart)")
     rel = {"load": 0, "maps": maps_offset()}
     rel["race"] = (rel["maps"] + LOAD_SIZE * count + 15) // 16 * 16
     rel["end"] = rel["race"] + RACE_BLOB_BYTES * count
-    regions = annex_regions()
+    regions = cut_regions(annex_regions(), exclude)
     for lo, hi in regions:
         for m in re.finditer(rb"\xff{%d,}" % (rel["end"] + 2 * ANNEX_MARGIN), rs.program[lo - V60_PROGRAM:hi - V60_PROGRAM]):
             load = (lo + m.start() + ANNEX_MARGIN + 15) // 16 * 16
@@ -1272,6 +1302,32 @@ def reverse_annex(rs: RomSet, count: int) -> dict[str, int]:
     raise PatchError(f"no erased run of {rel['end']} bytes (+{ANNEX_MARGIN} at each end) in {', '.join(f'{lo:#x}..{hi:#x}' for lo, hi in regions)} "
                      f"for {count} reverse variants ({count} x {LOAD_SIZE}-byte load and maps records {maps_offset()} bytes apart, "
                      f"{count} x {RACE_BLOB_BYTES}-byte race blobs)")
+
+
+PICTURE_FEWER = 8           # issue 7: at most this many characters fewer for each select picture, to make room for the annex
+
+
+def cut_regions(regions: list[tuple[int, int]], exclude=()) -> list[tuple[int, int]]:
+    """Issue 7: the [lo, hi) `regions` with the (start, size) spans of `exclude` cut out, in order."""
+    out = []
+    for lo, hi in regions:
+        for x, n in sorted(exclude):
+            if x < hi and lo < x + n:
+                if lo < x:
+                    out.append((lo, x))
+                lo = max(lo, x + n)
+        if lo < hi:
+            out.append((lo, hi))
+    return out
+
+
+def annex_fits(rs: RomSet, count: int, exclude=()) -> bool:
+    """Issue 7: True when `reverse_annex` finds room for `count` variants in `rs` outside `exclude`."""
+    try:
+        reverse_annex(rs, count, exclude)
+        return True
+    except PatchError:
+        return False
 
 
 def max_colour_entry(rs: RomSet) -> int:
@@ -1322,7 +1378,7 @@ def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, ra
 def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converted | None = None,
                    panels: bool = True, reverse: bool = True, crew: bool = True, originals_reverse: bool = True,
                    weather: bool = True, weather_tunes=None, menu: int = 10, magic: bytes | None = None,
-                   reserve_weather: bool = False) -> RomSet:
+                   reserve_weather: bool = False, keep_names: bool = True) -> RomSet:
     """The directory for the three originals followed by `converted` (in order); remaining entries up to ten
     repeat `placeholder` (or the last converted course) under the remaining Saturn names. With `panels`, every
     non-original entry gets a generated select panel (its course outline and name on the host's frame). With `reverse`
@@ -1343,7 +1399,8 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     False gives the set as before the weather feature, byte for byte; `weather_tunes` (a weather.tune.Tunes, the defaults when None)
     goes to it whole. Phase 90 (packs): `menu`, the entries on the wheel (a converted entry past it is `hidden`: it takes the panel
     and the picture of the entry it copies, and no reverse); `magic`, the battery RAM's magic (the pack's tag); `reserve_weather`,
-    the storm's bank-0 and program-ROM blocks kept out of the panels' and the pictures' reach (they are placed before it)."""
+    the storm's bank-0 and program-ROM blocks kept out of the panels' and the pictures' reach (they are placed before it). `keep_names`:
+    `install_pictures`'s (pack 1 True, pack 2 False: the review of pull request 14)."""
     from dataclasses import replace
     entries = [c.entry for c in converted]
     outlines = [c.centreline for c in converted]
@@ -1369,16 +1426,30 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
                    for k, e in enumerate(entries)]
     originals = list(ORIGINALS)
     bases = [c.picture for c in converted] + [filler.picture] * (len(entries) - len(converted))
+    variants = [k for k, c in enumerate(converted) if c.reverse is not None and not c.entry.hidden] if reverse else []
+    firsts = list(range(len(ORIGINALS))) if reverse and originals_reverse else []
+    keep_out = []                                                   # issue 7: the weather's program blocks, which the annex must
+    if panels:                                                      # not take (the weather screen refuses it there, also when it
+        from vrtools.arcade.weather import layout as weather_layout   # comes later on a dry set)
+        keep_out = [(b.start, b.size) for b in weather_layout.blocks() if b.space == "program"]
+    most = sum(c.reverse is not None and not c.entry.hidden for c in converted) + len(ORIGINALS)  # issue 7: the pictures leave
+                                                                    # room for the whole annex whatever `reverse` and
+                                                                    # `originals_reverse` are, so the variants only add bytes
     if panels and all(b is not None for b in bases):                # Phase 21: every entry's picture record
-        out, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=held)
+        for chars in range(PICTURE_CHARS, PICTURE_CHARS - PICTURE_FEWER - 1, -1):     # issue 7: one character less for each
+            pictured, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=held,
+                                                 max_chars=chars, keep_names=keep_names)   # picture until the annex fits past them (`annex_fits`)
+            if not keep_out or annex_fits(install_dirscreen_block(pictured), most, keep_out):
+                break
+        else:
+            raise PatchError(f"no room for the reverse annex outside the weather's blocks, with pictures of {chars} to {PICTURE_CHARS} characters")
+        out = pictured
         originals = [replace(e, picture=r) for e, r in zip(originals, records)]
         mine = dict(zip(shown, records[3:]))
         entries = [replace(e, picture=mine[copy_of.get(k, k)]) for k, e in enumerate(entries)]
-    variants = [k for k, c in enumerate(converted) if c.reverse is not None and not c.entry.hidden] if reverse else []
-    firsts = list(range(len(ORIGINALS))) if reverse and originals_reverse else []
     if variants or firsts:                                                    # Phase 26: after the pictures (they take CODE_FREE's runs first-fit),
         out = install_dirscreen_block(out)                          # so the variants take what is left past everything else; stage 3:
-        annex = reverse_annex(out, len(variants) + len(firsts))     # the direction screen's block (build_all's, kept; else written)
+        annex = reverse_annex(out, len(variants) + len(firsts), keep_out)   # the direction screen's block (build_all's, kept; else written)
         for i, k in enumerate(variants):
             out, entries[k] = install_reverse(out, entries[k], converted[k].reverse, annex["load"] + LOAD_SIZE * i,
                                               annex["race"] + RACE_BLOB_BYTES * i)
@@ -1424,11 +1495,14 @@ def install_far(rs: RomSet, c: Converted) -> tuple[RomSet, dict]:
     return out, report
 
 
-def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=()) -> tuple[RomSet, list[int]]:
+def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=(), max_chars: int = PICTURE_CHARS,
+                     keep_names: bool = True) -> tuple[RomSet, list[int]]:
     """Phase 21: the seven entries' pictures (`bases` lettered with `names`, quantised), the originals' maps and the ten
     picture records, placed in free runs of bank 0 and the program ROM (outside the directory's code area). Returns the
     new RomSet and the ten record addresses (the three originals first). `exclude` (Phase 90, pack 2): more (start, size) spans
-    the pictures must not take (the storm's blocks, placed later)."""
+    the pictures must not take (the storm's blocks, placed later). `max_chars` (issue 7): the most characters of an entry's
+    picture, 32 bytes each. `keep_names` (the review of pull request 14): the name's pixels go to `quantise` as its `keep`,
+    so the merge never draws a letter wrong (Pacific Coast's S). False: the merge as before (pack 2 stays as it was)."""
     out = dataclasses.replace(rs)
     masks = letters(rs)
     runs = [list(r) for r in free_runs(rs, picture_exclusions() + list(exclude))]
@@ -1452,7 +1526,8 @@ def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=()) -> t
         at = place(lambda a: struct.pack("<336H", *local), 672)
         records.append(original_record(out, art, at))
     for name, base in zip(names, bases):
-        p = quantise(with_name(base, name, masks))
+        named = with_name(base, name, masks)       # the name's pixels stay as drawn (`quantise`'s keep, issue 7)
+        p = quantise(named, max_chars, keep=(named != base).any(2) if keep_names else None)
         size = len(picture_blob(p, 0)[0])
         holder = {}
         def blob_of(a, p=p):

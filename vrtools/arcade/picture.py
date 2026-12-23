@@ -51,13 +51,33 @@ def _rgb(w: int) -> np.ndarray:
     return np.array([(w & 31) * 8, ((w >> 5) & 31) * 8, ((w >> 10) & 31) * 8], float)
 
 
-def quantise(rgb: np.ndarray, max_chars: int = PICTURE_CHARS) -> Picture:
+def _merged(colours: np.ndarray, pats: np.ndarray, weights: np.ndarray, idx: np.ndarray, k: int) -> np.ndarray:
+    """The patterns `idx` of one palette merged into at most `k` (k-means on their colours, weighted by `weights`, the member
+    nearest each centre kept): for each of `idx`, the pattern that draws it. With fewer than `k + 1`, each draws itself."""
+    if len(idx) <= k:
+        return idx.copy()
+    vec = colours[pats[idx] - 1].reshape(len(idx), -1)
+    centres, lab = _kmeans(vec, k, weights=weights[idx], seed=SEED)
+    chosen = {j: np.flatnonzero(lab == j)[((vec[lab == j] - centres[j]) ** 2).sum(1).argmin()] for j in set(lab.tolist())}
+    return idx[[chosen[j] for j in lab]]
+
+
+def quantise(rgb: np.ndarray, max_chars: int = PICTURE_CHARS, keep: np.ndarray | None = None) -> Picture:
     """Tiles grouped into three palettes (k-means on their mean and spread), fifteen colours per palette (k-means on its
     tiles' pixels), each tile moved to the palette that draws it best (twice), identical tiles shared, then similar
     tiles merged per palette (k-means, the member nearest each centre kept) until the picture holds at most `max_chars`
-    characters and each palette at most 128."""
+    characters and each palette at most 128. `keep` (issue 7): the course name's pixels (168 x 128 booleans), or whole tiles
+    (336 booleans, row-major). Pacific Coast's turned picture needed more tiles, and the merge drew its S with the C tile.
+    When a palette's merge draws a pixel of `keep` with another colour index than its own, that palette is merged again with
+    the tiles of those pixels kept whole. Else its merge stays, so a picture with no such fault is the same as without `keep`
+    (the review of pull request 14: the PS2 Tracks set must not move)."""
     px = rgb.astype(float)
     tiles = px.reshape(21, 8, 16, 8, 3).transpose(0, 2, 1, 3, 4).reshape(336, 64, 3)
+    if keep is not None:                                 # each tile's kept pixels (a kept pixel drawn wrong: merge again)
+        keep = np.asarray(keep, bool)
+        held = (keep.reshape(21, 8, 16, 8).transpose(0, 2, 1, 3).reshape(336, 64) if keep.ndim == 2
+                else np.repeat(keep.reshape(336, 1), 64, 1))
+        keep = held.any(1)
     _, group = _kmeans(np.concatenate([tiles.mean(1), tiles.std(1)], 1), PALETTES, seed=SEED)
     for _ in range(2):
         colours = np.zeros((PALETTES, COLOURS, 3))
@@ -81,13 +101,15 @@ def quantise(rgb: np.ndarray, max_chars: int = PICTURE_CHARS) -> Picture:
     for g, (pats, inv) in uniq.items():
         inv = inv.ravel()
         q = quota[g]
-        if len(pats) > q:
-            vec = colours[g][pats - 1].reshape(len(pats), -1)
-            centres, lab = _kmeans(vec, q, weights=np.bincount(inv, minlength=len(pats)).astype(float), seed=SEED)
-            keep = {j: np.flatnonzero(lab == j)[((vec[lab == j] - centres[j]) ** 2).sum(1).argmin()] for j in set(lab.tolist())}
-            rep = np.array([keep[j] for j in lab])
-        else:
+        weights = np.bincount(inv, minlength=len(pats)).astype(float)
+        rep = _merged(colours[g], pats, weights, np.arange(len(pats)), q)
+        mine = np.flatnonzero(group == g)
+        fixed = set(inv[keep[mine]].tolist()) if keep is not None else set()
+        if keep is not None and any((pats[rep[j]] != pats[j])[held[t]].any() for t, j in zip(mine, inv) if keep[t]):
+            free = np.array([j for j in range(len(pats)) if j not in fixed], np.int64)
             rep = np.arange(len(pats))
+            if len(free) > max(1, q - len(fixed)):
+                rep[free] = _merged(colours[g], pats, weights, free, max(1, q - len(fixed)))
         slot = {r: 128 * g + k for k, r in enumerate(sorted(set(rep.tolist())))}
         for r, local in slot.items():
             chars[local] = char_bytes(pats[r].reshape(8, 8).tolist())

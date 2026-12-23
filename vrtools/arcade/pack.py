@@ -181,6 +181,9 @@ def build_pack(rs, pack: Pack, ps2_disc=None):
             if ps2_disc is None:
                 raise PackError(f"{pack.name}: {p.name} is a PS2 course and no PS2 disc was given (--ps2)")
             disc = Ps2Disc(ps2_disc)
+        from vrtools.arcade.precompute import progress                  # how far the build is, for a program that started it
+        n_ps2 = sum(isinstance(q, Ps2Plan) for q in pack.slots)
+        progress(f"converting course {sum(isinstance(q, Ps2Plan) for q in pack.slots[:k]) + 1} of {n_ps2}: {p.name}")
         out, c = convert_ps2_course(out, load_from_disc(disc, p.index), p, k, gantry_list)
         converted.append(c)
     if any(c.report.get("start_gantry_list") for c in converted):
@@ -215,7 +218,8 @@ def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None, cars: 
         raise PackError(f"{pack.name}: a fixed car (--car) needs pack 2 with the cars on")
     wtunes = pack_tunes(pack, tunes)
     out = T.ten_course_set(rs, converted, weather=weather, weather_tunes=wtunes, menu=pack.menu,
-                           magic=pack.magic, reserve_weather=pack.reserve_weather)
+                           magic=pack.magic, reserve_weather=pack.reserve_weather,
+                           keep_names=pack.name != PS2.name)   # issue 7's name rule for pack 1 only: pack 2 stays v0.7.1's
     if pack.name != PS2.name or not cars:
         return out
     if arcade_cars is None:
