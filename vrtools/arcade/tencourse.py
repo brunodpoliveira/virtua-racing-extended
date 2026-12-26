@@ -434,14 +434,10 @@ BOOT_FREE = (0xFDC848, 0xFE0000)     # Phase 33 fix wave: the boot ROM's erased 
                                      # reads it but the test menu's MEMORY TEST, which sums the whole ROM (PC 0xfe0e81)
 
 
-def install_original_pictures(rs: RomSet, lay: dict[str, int], exclude=()) -> tuple[list[int], list[int]]:
-    """Phase 33 fix waves (review C1, `origpic`): each original's direction-screen picture data. The three LOCK pieces (read
-    every logic frame up to the race load) first, in BOOT_FREE, which is always mapped; then the DRAW pieces, first fit in what
-    BOOT_FREE has left and then in what is STILL erased of bank 0 or the program ROM (`picture.free_runs` outside
-    `picture_exclusions`; bank 0 is mapped while the select screens draw). Called last of all, so nothing else of the set
-    moves. Then the code block with the six addresses, and its two places. Returns (the draw addresses, the lock addresses)."""
-    from vrtools.arcade.origpic import data_sizes, install_origpic, picture_data
-    from vrtools.arcade.romset import V60_BOOT
+def original_picture_places(rs: RomSet, exclude=()) -> tuple[list[int], list[int]]:
+    """Where `install_original_pictures` puts each original's draw data and lock data (v0.7.3: apart from it, so that
+    `ten_course_set` can ask whether they fit before the select pictures are settled). PatchError when one has no room."""
+    from vrtools.arcade.origpic import data_sizes
     runs = [[BOOT_FREE[0], BOOT_FREE[1] - BOOT_FREE[0]]]
     runs += [list(r) for r in free_runs(rs, picture_exclusions() + [(SPAWN_ROOM[0], SPAWN_ROOM[1] - SPAWN_ROOM[0])] + list(exclude))]
     arts = range(len(ORIGINALS))
@@ -456,6 +452,19 @@ def install_original_pictures(rs: RomSet, lay: dict[str, int], exclude=()) -> tu
         raise PatchError(f"no erased run of {size} bytes for {what}")
     lock_at = [place(sizes[art][1], runs[:1], f"original {art}'s lock data in the boot ROM") for art in arts]
     draw_at = [place(sizes[art][0], runs, f"original {art}'s direction-screen picture") for art in arts]
+    return draw_at, lock_at
+
+
+def install_original_pictures(rs: RomSet, lay: dict[str, int], exclude=()) -> tuple[list[int], list[int]]:
+    """Phase 33 fix waves (review C1, `origpic`): each original's direction-screen picture data. The three LOCK pieces (read
+    every logic frame up to the race load) first, in BOOT_FREE, which is always mapped; then the DRAW pieces, first fit in what
+    BOOT_FREE has left and then in what is STILL erased of bank 0 or the program ROM (`picture.free_runs` outside
+    `picture_exclusions`; bank 0 is mapped while the select screens draw). Called last of all, so nothing else of the set
+    moves. Then the code block with the six addresses, and its two places. Returns (the draw addresses, the lock addresses)."""
+    from vrtools.arcade.origpic import install_origpic, picture_data
+    from vrtools.arcade.romset import V60_BOOT
+    arts = range(len(ORIGINALS))
+    draw_at, lock_at = original_picture_places(rs, exclude)
     for art in arts:
         draw, lock, _ = picture_data(rs, art, draw_at[art], lock_at[art])
         for at, blob in ((draw_at[art], draw), (lock_at[art], lock)):
@@ -1330,6 +1339,17 @@ def annex_fits(rs: RomSet, count: int, exclude=()) -> bool:
         return False
 
 
+def original_pictures_fit(rs: RomSet, count: int, annex_exclude=(), exclude=()) -> bool:
+    """v0.7.3: True when the originals' direction-screen pictures, written last of all, find room in `rs` beside the annex for
+    `count` variants. (Pacific Coast's select panel became 256 bytes larger and the last of them, 4 848 bytes, found 4 608.)"""
+    annex = reverse_annex(rs, count, annex_exclude)
+    try:
+        original_picture_places(rs, [*exclude, (annex["load"], annex["end"] - annex["load"])])
+        return True
+    except PatchError:
+        return False
+
+
 def max_colour_entry(rs: RomSet) -> int:
     """Phase 26 stage 2 (plan D1, recon §1): the highest colour-table entry the converted courses' scenery reads: over every
     record of the tile tables of directory entries 3-9, its tex plus its object's tex advances (each advancing record reads
@@ -1432,17 +1452,21 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     if panels:                                                      # not take (the weather screen refuses it there, also when it
         from vrtools.arcade.weather import layout as weather_layout   # comes later on a dry set)
         keep_out = [(b.start, b.size) for b in weather_layout.blocks() if b.space == "program"]
+        # v0.7.3: the storm's bank-0 blocks are kept out of the pictures' reach on every set. Pacific Coast's select panel became
+        # 256 bytes larger, a picture then ran into the tail's last bytes, and the weather screen's graphics had no place
+        picture_out = held or [(b.start, b.size) for b in weather_layout.blocks() if b.space == "bank0"]
     most = sum(c.reverse is not None and not c.entry.hidden for c in converted) + len(ORIGINALS)  # issue 7: the pictures leave
                                                                     # room for the whole annex whatever `reverse` and
                                                                     # `originals_reverse` are, so the variants only add bytes
     if panels and all(b is not None for b in bases):                # Phase 21: every entry's picture record
         for chars in range(PICTURE_CHARS, PICTURE_CHARS - PICTURE_FEWER - 1, -1):     # issue 7: one character less for each
-            pictured, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=held,
+            pictured, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=picture_out,
                                                  max_chars=chars, keep_names=keep_names)   # picture until the annex fits past them (`annex_fits`)
-            if not keep_out or annex_fits(install_dirscreen_block(pictured), most, keep_out):
+            if not keep_out or (annex_fits(install_dirscreen_block(pictured), most, keep_out)
+                                and original_pictures_fit(install_dirscreen_block(pictured), most, keep_out, picture_out)):
                 break
         else:
-            raise PatchError(f"no room for the reverse annex outside the weather's blocks, with pictures of {chars} to {PICTURE_CHARS} characters")
+            raise PatchError(f"no room for the reverse annex and the originals' pictures outside the weather's blocks, with pictures of {chars} to {PICTURE_CHARS} characters")
         out = pictured
         originals = [replace(e, picture=r) for e, r in zip(originals, records)]
         mine = dict(zip(shown, records[3:]))
@@ -1473,7 +1497,7 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     if firsts:                                                      # Phase 33 stage 2: C.P. reads from behind; after the far copies, so
         install_checkpoint_lists(out, originals)                    # that they lie where they lie without it
         if panels:                                                  # fix wave (C1): an original's two-layer picture on the
-            install_original_pictures(out, lay, exclude=held)       # direction screen; last of all, on what is still erased
+            install_original_pictures(out, lay, exclude=picture_out)       # direction screen; last of all, on what is still erased
                                                                     # (Phase 90: never on the storm's blocks, when reserved)
             from vrtools.arcade.weather import install_weather      # weather stage 1: the COURSE WEATHER screen, after it
             out = install_weather(out, converted, weather=weather, tunes=weather_tunes)

@@ -584,9 +584,21 @@ PINNED = {"ALPINE": (67, None, 0.967, 2.863, False),           # issue 7: (250, 
           "AMAZON FALLS": (32, None, 1.000, 11.149, True),
           "DIABLO CANYON": (58, None, 1.000, 8.780, True),
           "METROPOLIS": (86, 269.74, 1.000, 5.657, False),
-          "PACIFIC COAST": (50, None, 1.000, 7.17, False),     # issue 7, C1b: (241, None, 0.976, 8.992, True) before
+          "PACIFIC COAST": (40, None, 1.000, 7.17, False),     # v0.7.3 (its lap ends on the road): 50 before; issue 7, C1b: (241, None, 0.976, 8.992, True) before
           "SURFERS OVAL": (15, None, 1.000, 11.443, True),
           "SURFERS ROAD": (13, None, 1.000, 11.456, True)}
+
+
+@pytest.mark.parametrize("name", PIT_COURSES)
+def test_the_pit_lane_has_tarmac_all_along(romset_zip, saturn_cue, name):
+    """v0.7.3: every slice of the pit lane has tarmac under its centre. The band across the start line is one quad over the road
+    and the lane beside it (Pacific Coast), and `trim_tarmac` cut it at the drawn border between them: the lane's half was
+    gone, 12 units of grass, and the straight run from the pit entry to a mid-lane box was broken there."""
+    from vrtools.convert.collision import _tarmac_quad_at
+    t = _reverse_pits(romset_zip, saturn_cue)[name]
+    centres = [(sum(p[0] for p in poly) / len(poly), sum(p[2] for p in poly) / len(poly)) for poly in t.polys]
+    bare = [(round(x), round(z)) for x, z in centres if _tarmac_quad_at(t.col, x, z) is None]
+    assert centres and not bare, bare
 
 
 @pytest.mark.parametrize("name", PIT_COURSES)

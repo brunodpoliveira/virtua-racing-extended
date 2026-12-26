@@ -65,13 +65,11 @@ def test_pacific_coast_passes_the_bay_bridge_props(tmp_path, romset_zip, saturn_
     samples = _drive_entry(tmp_path, out, romset_zip, 3 + k, conv[k], seconds=120)    # 120 s: behind the field the spot (~3000 units in) takes longer
     p = lap_progress(samples, lambda x, z: arc_of(conv[k].lap, x, z), conv[k].lap.length)
     assert p["forward"] > 3000 and samples[-1].frame - samples[0].frame > 2500, p      # past the old stall (2995) behind the field; no 15 s start delay
-    # Issue 7: the lap runs the way of its road arrows and starts at the START gate, and its road now passes the board row's
-    # spot at about 33 units (road line 0, about 3 490 units in: measured 2026-12-20). The car drives through the point of
-    # its centreline nearest to the spot.
-    line = conv[k].centreline
-    near = min(line, key=lambda q: math.dist(q, (272.5, -321.0)))
-    assert math.dist(near, (272.5, -321.0)) < 40, near                              # the road still runs past the board row
-    assert min(math.dist((s.x, s.z), near) for s in samples) < 15, near             # it drove through the spot
+    # The board row's spot is a place on the arcade's map, and the course is laid from its start line. v0.7.3's start line (the lap
+    # ends on the road, not in the pit lane) moved the course: its road passes no nearer than 131 units, so the row's place is
+    # clear of it (on v0.7.2's lap the road ran past it at about 33 units, and the car had to drive through there).
+    near = min(conv[k].centreline, key=lambda q: math.dist(q, (272.5, -321.0)))
+    assert math.dist(near, (272.5, -321.0)) > 100, near
 
 
 # Phase 9 A/B (90 s autopilot runs, forward units): banking on / off per course; the plan enables banking for a

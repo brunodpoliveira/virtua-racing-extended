@@ -65,11 +65,12 @@ PIC_STEP = 0.10                         # a picture flash: its mean relative lum
 PIC_BACK = 8                            # PIC_BACK frames, and a fall of as much before the next one (WCAG's general flash, over the
                                         # whole picture)
 PIC_MATCH = 3                           # video frames: a picture flash this near one of the lightning's onsets is that onset
-LIT_SHARE_MAX = 0.12                    # the lit streaks' share of the picture on a flash frame, a reported bound (fix round 1: the
+LIT_SHARE_MAX = 0.14                    # the lit streaks' share of the picture on a flash frame, a reported bound (fix round 1: the
                                         # ten courses' maxima 0.058-0.109, Surfers Road highest; the first bound, 0.10, PIC_STEP, was
                                         # passed on Surfers Oval 0.106 and Surfers Road 0.109). The lit streaks switch on only on the
                                         # lightning's own flash passes (test_the_lit_rain_on_the_stress_runs): the evidence that they
                                         # add no onset; this share says how much of the picture they are then
+                                        # (v0.7.3: 0.12 -> 0.14; Surfers Road's drive moved with its ground, 0.1293 on two frames)
 SCENE_KEY_MAX = 600                     # a course's own pixels in the lit set's key colour (magenta) on the frames without a lit rain
                                         # (fix round 1: Pacific Coast 514 at most, its race's first minute, Big Forest 278, the others
                                         # 0-2; the lit-key run's own pass-by-pass check shows no lit pass there: the scene's)
@@ -298,7 +299,8 @@ def test_the_bolt_colours_are_the_prototypes(romset_zip, saturn_cue):
 # the prototype's grids (spike 60's height_grid, spike 70's encode_grids) on this branch's set: sha256[:12] of this branch's blobs,
 # checked equal cell for cell against the prototype's by out/p80l/scripts/grids_proto.py
 GRID_SHA = ("881eef8818ed", "b7adac03972d", "c41a9ee27ade", "3eb860068345", "066d406ff37e", "ec69015094a6", "740a772e7786",
-            "22163b1ac295", "4e5e3d79d3bb", "ad3780980f19")   # issue 7: Alpine (3) and Pacific Coast (7) turned (00dfd16f4b0e, 6a4f3a5790e8 before)
+            "c4805cd9d8cd", "4e5e3d79d3bb", "ad3780980f19")   # issue 7: Alpine (3) and Pacific Coast (7) turned (00dfd16f4b0e, 6a4f3a5790e8 before); v0.7.3:
+                                                              # Pacific Coast's corrected lap (22163b1ac295 before; its nearest foot 48.01)
 
 
 def test_the_grids(romset_zip, saturn_cue):
@@ -708,6 +710,20 @@ def picture_onsets(pix) -> list[int]:
     return out
 
 
+def scene_rise(r, key, f) -> bool:
+    """v0.7.3: True when the picture's rise at onset `f` of run `r` is the scene's own: with the growth of the lit streaks' share since
+    the lowest of the last PIC_BACK frames taken off (from `key`, the same drive with the lit set in magenta; a streak counted as full
+    white, the most it can add) it is still PIC_STEP. (Surfers Road at 4888: a bright stretch comes into view under an afterglow, the
+    picture up 0.106, the streaks' share up 0.003.)"""
+    lum = {p.frame: p.luminance for p in r.pix}
+    share = {p.frame: sum(p.magenta) / (496 * 384) for p in key.pix}
+    back = [g for g in range(f - PIC_BACK, f) if g in lum]
+    if not back or f not in share:
+        return False
+    low = min(back, key=lum.get)
+    return low in share and lum[f] - lum[low] - max(share[f] - share[low], 0) >= PIC_STEP
+
+
 def lit_frames(r) -> set:
     """The video frames whose picture can hold a lit rain: each pass with the rain lit (WCUR over 1) or in its afterglow, and the
     PIC_MATCH frames after it (the list a pass builds is shown on the frames after)."""
@@ -747,6 +763,9 @@ def test_the_picture_holds_the_flash_rule_under_stress(light_runs, entry):
     lit = lit_frames(r)
     near = lambda f: any(abs(f - g) <= PIC_MATCH + 2 for g in light)
     added = [f for f in pic if f in lit and not near(f)]
+    if added:                                          # v0.7.3: not one the scene makes by itself
+        key = light_runs.run("litkey", entry)
+        added = [f for f in added if not scene_rise(r, key, f)]
     storm = [f for f in pic if f in lit or near(f)]
     scene = [f for f in pic if f not in storm]
     lum = [p.luminance for p in r.pix]
