@@ -58,8 +58,9 @@ COURSES = [(e, False) for e in range(10)] + [(e, True) for e in range(10)]      
 # starts at its START gate, and no frame of a whole lap needs more than 5 500 (measured 2026-12-20: 4 366 in the normal race,
 # 4 387 in the reverse race), so it is not in the list now. The recon's road points 46 and 58 were on the old lap. Public pull
 # request 13 (the road's edge): Diablo Canyon in reverse needs 4 789 at most on this drive (one frame at 5 522 before), so it left
-# the list too; its whole lap is still held by test_every_course_holds_the_arcade_rate.
-CUT_BEFORE = [(0, False), (1, False), (2, False), (5, False), (6, False),
+# the list too; its whole lap is still held by test_every_course_holds_the_arcade_rate. v0.7.3 (the hole fillers the game now sees):
+# Diablo Canyon's normal race needs 4 874 at most on this drive, so it left the list the same way.
+CUT_BEFORE = [(0, False), (1, False), (2, False), (6, False),
               (0, True), (1, True), (2, True)]         # Phase 33 fix wave (review I1): the three originals in reverse
 RECON_LINE = {5: "line0", 6: "ai_mean", 7: "line0"}
 SAME_RACE = (0, 2, 6)                                  # Big Forest, Acropolis and Metropolis

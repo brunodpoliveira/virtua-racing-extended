@@ -6,7 +6,7 @@ A release that changes pack 1 ON PURPOSE re-pins them here, in the same commit, 
 the 21 members that Alpine and Pacific Coast on the road arrows' laps change (the program, the data and the polygon ROMs); the
 22 others keep v0.4.1's digests. The four collision ROMs (mpr-14898.39 to mpr-14901.42) are pinned with their rounding noise
 written as zero (`collision.without_noise`), and with public pull request 13's road-hole and verge fix: built 23 Dec 2026 on macOS (Apple silicon), x86-64 Linux and ARM Linux, all 43
-members the same. Any other
+members the same. v0.7.3 re-pins the members its Pacific Coast changes (the lap ends on the road, not in the pit lane). Any other
 difference is a regression of pack 1 (the PS2 courses' set, pack 2, must never move it). Gated like the other build tests: the
 arcade set (VR_ROMDIR) and the Saturn disc (VR_SATURN_CUE)."""
 import hashlib
@@ -14,7 +14,7 @@ import zipfile
 
 import pytest
 
-RELEASE = "v0.7.2"
+RELEASE = "v0.7.3"
 PINNED = {
     ("vr.zip", "315-5571.bin"): "2d00f5418f20702c34b7e27ca8d47ac197499e010c0ae1f50e414a3025c34ae5",
     ("vr.zip", "315-5572.bin"): "94d582f2efc095acef8fb038e9abd80784fe8785f68916afd8163aa117e43c52",
@@ -22,31 +22,31 @@ PINNED = {
     ("vr.zip", "93c45.bin"): "6fd5b02f29f0454b4e978d77368d02c1a860aa0d057bdc5408b1a6b7d110a5f2",
     ("vr.zip", "epr-14870a.7"): "d71ea3bce3d1a1b7145ac2727feb620b4cde60af28749d8d208f1b529e8bbea0",
     ("vr.zip", "epr-14878a.4"): "edc691ca530458985a1bc339f07f6487f8dc67fd59226882468e1c5cec546e18",
-    ("vr.zip", "epr-14879a.5"): "e4821daa3f439c7d1744997a3a5923e892782069460190e8f59a57bdc22de0e7",
-    ("vr.zip", "epr-14882.14"): "62f4370773146069888ff14b5c85a996e21c68105a08e8b36c311378f80eab92",
-    ("vr.zip", "epr-14883.15"): "b5547c5b01078218c5010d8944425138ca80c3c4f1ebad0ec54233f956284891",
+    ("vr.zip", "epr-14879a.5"): "434b2b9feb844c2a3db97bad64bab26c722e40df972f67bacc5e87b82228acfa",
+    ("vr.zip", "epr-14882.14"): "ed82a4e3bc8c13ca94dbdbbce74d26fc2fd2d67d4c8a60b417c997f77e571cfc",
+    ("vr.zip", "epr-14883.15"): "8eaa9e4b287df7669df3b0609f38b28b145d6fa345e1288e02c0fc3d8846f158",
     ("vr.zip", "mpr-14873.32"): "f1d256375ee32ec385c736ca016f4ccd7f21ca75ab974ab9bf6829b5caba957f",
     ("vr.zip", "mpr-14876.4"): "c1dc5eadc2db0ca45a458b27c02f0509fcfc248f3a91bdb078872dd8a37a7437",
-    ("vr.zip", "mpr-14880.6"): "bc4c8171749e70c791dbcb47efd6b8d97b9bcad71e55881a666dc84b8f669223",
-    ("vr.zip", "mpr-14881.7"): "7f55196730afec2c432058ff102f1e19b326af45a68120c4ad08a2bbb11c8060",
-    ("vr.zip", "mpr-14884.8"): "3fca4e4f5eab92507f7bad31241ef537debabd468890d53a7c4ff3cdedadeb60",
-    ("vr.zip", "mpr-14885.9"): "a38c8a24a059be19d022f3c10f8d9d9315884edd33f852cc45aa446adab9809c",
-    ("vr.zip", "mpr-14886.10"): "27df5443e88bd4c50e17e8af3f3ccb521defa0ffb9d8cc19d2e9d67f416a8d83",
-    ("vr.zip", "mpr-14887.11"): "5548910e3eff72a0e49abc0946e45ed77729d60c034cc85620f92b37c6bf410e",
-    ("vr.zip", "mpr-14888.12"): "fe6010bfabe270c6a1472e27a1696e788996abf938ed614dde8445f48d4e0c0c",
-    ("vr.zip", "mpr-14889.13"): "42b90435bbf36fdbb5cab586dabf716c68540eada90a165dd7a04e260ccb66ca",
-    ("vr.zip", "mpr-14890.26"): "ad537a58f9ac5dc8059db780dad078843b85e1314f6558187ad41cdb75d9aa62",
+    ("vr.zip", "mpr-14880.6"): "b44a8aed044a898b6c208ba0d8cb3f6470d1358b0e2c5b828b0f286b05d621c0",
+    ("vr.zip", "mpr-14881.7"): "fe24ed9d15068b9576d1547af4c9b6af44193b8128b999fe8a8a28bee33d59b9",
+    ("vr.zip", "mpr-14884.8"): "4591c8d888f7cfeb77010cb4c11f946aac5f61b1b1cc3b66b5a1ed34972aeafb",
+    ("vr.zip", "mpr-14885.9"): "ecdedfd88d20b43c5ca1512d487bb9579a6e83b77a86bbb14097753b7a680ae7",
+    ("vr.zip", "mpr-14886.10"): "18caa11fe1eff61a7a6c5d3fa08bba27f2174975f1847a5388d00c1aa4b0e296",
+    ("vr.zip", "mpr-14887.11"): "4aedf388af1011b9e6a4aafac622d36b54a5d73ab133cf53d8e8744ae01890ad",
+    ("vr.zip", "mpr-14888.12"): "7843ea9f7574bdc80169777f9f4f671d6b5583c486438e04ff2803ab534b0fbe",
+    ("vr.zip", "mpr-14889.13"): "25694439b6bf15b3ccaaae28056c4ee8d9c0713d0ee221c0425ba9b850ac972c",
+    ("vr.zip", "mpr-14890.26"): "0b0ab57eddaefd2f77c2c2576890dbad056a203fe19ffbda24a9b50d507b0722",
     ("vr.zip", "mpr-14891.27"): "c97b90b2c96de432889c44ff7ad5c02889c73ca5095f7de3bbf4078016435ee4",
-    ("vr.zip", "mpr-14892.28"): "24aeb616b19ce420e7c639a25863534a10739e5433d22c0ed4042a65d16f05dd",
-    ("vr.zip", "mpr-14893.29"): "4c3307ac246d964c6c793152b303cfe560eba9b4698bd99943ff8d33b3335277",
-    ("vr.zip", "mpr-14894.30"): "8ca3c60504b3d215ab04dde3f6f5c877c9c8bada56501f685f16f8fb610165e9",
-    ("vr.zip", "mpr-14895.31"): "2243b8e73d84a5d53f8890e1290ba013f8912f49883aa1b2348747e17ab95c50",
-    ("vr.zip", "mpr-14896.32"): "8bdfad4817ab9221ce5f5ff136f755ce7ecb113cdbebcd665a319691f79e6f31",
-    ("vr.zip", "mpr-14897.33"): "289e39cccff233afbbd996640d7bc648a6113d16e78523af3c17b5de8c56d312",
-    ("vr.zip", "mpr-14898.39"): "fea9e2d68ca8e841442c885208b3e6217db7fabfad3360c16b6cd325fa23965c",
-    ("vr.zip", "mpr-14899.40"): "342020b66635cd8a0d4eeff333e733456d3d0e79215f5826ba3d1959ec999b7b",
-    ("vr.zip", "mpr-14900.41"): "c9cf6aaa209ff231b69a551d2bc98e9f0ff9fdf10247870e2bb0ad7dc44b1875",
-    ("vr.zip", "mpr-14901.42"): "81837848bde9420e05ccbd349b5969886b03bd7232a83929a6f7faba7854c88e",
+    ("vr.zip", "mpr-14892.28"): "aa96f14e4b0ddbbcd606706f0866e10435977a0e6f0de98307b6388439d799bd",
+    ("vr.zip", "mpr-14893.29"): "cf49db97a5418a40738fda696ccc3f9889b3e468699991bfbf51673168aad952",
+    ("vr.zip", "mpr-14894.30"): "afa68dc99bc70d6ae7bd6f80dcd481fc9a30ce5660fcf198eac84ab145730cca",
+    ("vr.zip", "mpr-14895.31"): "9e840af4249d7ef9f6b5ae73d2034edaf995fa206113955bede1e47df7ca64e2",
+    ("vr.zip", "mpr-14896.32"): "7d8951a8867f4867492ad05d8ef719f21e6d0cae042e062cfeb95a23b5599a08",
+    ("vr.zip", "mpr-14897.33"): "e0d67104cf5e98692f602732a40d90fd422f055f8726912d9f54d668187c4950",
+    ("vr.zip", "mpr-14898.39"): "4bb224ace1ca1e464af337b40e8ff6115fa67ee8e0a7fa4c86fcd3c17a1308c1",
+    ("vr.zip", "mpr-14899.40"): "bb835ac1ed7dbf1f0003817267caaef3a856dcd2f89ad42c80deb93a1f5264f0",
+    ("vr.zip", "mpr-14900.41"): "d47a2599edb8e8b3f23421863b42e5687d945aef3706bfb1d566e5a5d9ba5ec2",
+    ("vr.zip", "mpr-14901.42"): "02d74e00af6096ab09ca6679daa7f0b4d8eadd9cbcbb222860e9c31c9987d48a",
     ("vr.zip", "opr-14744.58"): "a59d05e17f98a5bd2b2eecf5126555fad0128b90adf4a880513d6b8b8745302c",
     ("vr.zip", "opr-14745.59"): "34be268b2e6cfd75d36869e5561745ba574626c691e4bc11f03c4ebd604341ba",
     ("vr.zip", "opr-14746.62"): "f25ed5d145e6197909899a06d024570a20a61d7005dc40f1bd3fb414e1187ed8",

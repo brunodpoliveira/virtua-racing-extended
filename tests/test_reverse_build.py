@@ -25,8 +25,8 @@ from tests.test_race_build import (BACKSTEP_MAX, CURSOR_LEAD_MAX, CURSOR_LEAD_MA
 from tests.test_tencourse import BANK_ONE_FLOOR
 from tests.test_tgp_build import _built, _seven, _seven_plain
 
-COURSES = {3: 450, 4: 330, 5: 457, 6: 365, 7: 412, 8: 387, 9: 441}   # Phase 26 stage 2: entry -> road points (recon §2)
-                                                                       # issue 7: Alpine 450 (452 before), Pacific Coast 412 (410 before)
+COURSES = {3: 450, 4: 330, 5: 457, 6: 365, 7: 410, 8: 387, 9: 441}   # Phase 26 stage 2: entry -> road points (recon §2)
+                                                                       # issue 7: Alpine 450 (452 before), Pacific Coast 412 (410 before); v0.7.3: 410 again (its lap ends on the road)
 METROPOLIS = 6              # the put-back and the warning's positive control stay on Metropolis (stage 2 Task 6: the races run on COURSES)
 N = COURSES[METROPOLIS]     # Metropolis's road points (recon §3.1)
 BAY_BRIDGE = 1              # an original course: no variant on the set without the originals' variants (`_seven_plain`, Phase 33)
@@ -63,9 +63,9 @@ def _variant_span(rs, rv):
     return start, rv.bank * BANK_SIZE + (end + 15) // 16 * 16 - WINDOW
 
 
-REVERSE_PIT_QUADS = {"ALPINE": 67, "AMAZON FALLS": 32, "DIABLO CANYON": 58, "METROPOLIS": 86, "PACIFIC COAST": 50,
+REVERSE_PIT_QUADS = {"ALPINE": 67, "AMAZON FALLS": 32, "DIABLO CANYON": 58, "METROPOLIS": 86, "PACIFIC COAST": 40,
                      "SURFERS OVAL": 15, "SURFERS ROAD": 13}       # stage 4 Task 2's picks (tests/test_convert_reverse.py, PINNED)
-                                                                   # issue 7: Alpine 67 (250 before), Pacific Coast 50 (241 before; C1b)
+                                                                   # issue 7: Alpine 67 (250 before), Pacific Coast 50 (241 before; C1b); v0.7.3: 40
 METROPOLIS_REVERSE_BOX_Z = 269.74   # the one box moved up the lane (decision L3): in the tunnel, 40 units deeper than the normal box
 
 
@@ -367,8 +367,8 @@ def test_the_variants_race_blob(romset_zip, saturn_cue):
 # line (stage 3 Task 8, Pascal, 13 Nov, after driving stage 3's set: Diablo Canyon's START arch, 36 points after the reverse line,
 # stays scenery and fires nothing; it replaces their stage 2 drive choice, under which it fired). The six other courses' did not
 # change with either rule.
-REVERSE_CHECKPOINTS = {3: (0, 52, 235, 362), 4: (0, 93, 213), 5: (0, 168, 278), 6: (0, 143, 239), 7: (0, 123, 254),
-                       8: (0, 88, 260), 9: (0, 142, 314)}   # issue 7: Alpine and Pacific Coast turned ((0, 119, 260, 387), (0, 90, 224) before)
+REVERSE_CHECKPOINTS = {3: (0, 52, 235, 362), 4: (0, 93, 213), 5: (0, 168, 278), 6: (0, 143, 239), 7: (0, 123, 253),
+                       8: (0, 88, 260), 9: (0, 142, 314)}   # issue 7: Alpine and Pacific Coast turned ((0, 119, 260, 387), (0, 90, 224) before); v0.7.3: 7's third 253 (254)
 DIABLO_REVERSE_EXTENSIONS = {0: (432, 283, 460), 1: (418, 274, 445)}   # level 0, variants 0 and 1: stage 2 findings §11.4's
                                                                       # "reverse before" row (its first reverse build, scaled)
 DIABLO_ARCH = 36            # Diablo Canyon's START arch in reverse: forward point 421 of 457, no checkpoint since Task 8
@@ -733,7 +733,8 @@ START_FRAMES = 200          # the start: the green to 200 frames (3.5 s) after i
 GRID_YAW_MAX = {4: 5.0, 7: 5.0, 8: 5.0, 9: 5.0,   # degrees. The bank-1 courses on BANK_ONE_GRID: 0.0 measured on all four (before it
                                                  # 62.3, 56.2, 74.5, 67.2: three to six cars turned); 5 is the investigation's figure
                 3: 64.4,     # KNOWN FAULT (Alpine, not fixed here; findings §11.5): cars 3, 9 and 15 stand turned 30, 24 and 63.9
-                5: 37.9,     # KNOWN FAULT (Diablo Canyon): cars 4, 5, 7, 9, 11, 13, 14 turned 10-37.4
+                5: 64.3,     # KNOWN FAULT (Diablo Canyon): cars 4, 5, 7, 9, 11, 13, 14 turned 10-37.4; v0.7.3: car 7 turned 63.8 (37.9 before:
+                             # its ground has the fillers now), accepted by Pascal on 27 Dec, a known issue of v0.7.3
                 6: 36.0}     # KNOWN FAULT (Metropolis, on METROPOLIS_PAIRS): cars 3, 5, 6, 7, 10 turned 23-35.5 (on eight lines, the
                              # investigation's run: cars 5, 7, 10, 28-31.8).
                              # The three bounds are the measurement plus 0.5 degree, so a change shows; the normal grids have cars
@@ -870,7 +871,9 @@ def test_the_wrong_way_warning_is_read_when_the_game_sees_the_car_against_its_qu
 # logic frames is the run-off around (-270, -478), beside forward points 330-334 (reversed 31-35), and each direction
 # reaches it from its own side: normal from point 330 with the wheel right, reverse from point 22 with the wheel left.
 # Point 330 is reached about 66 s into the race, so the run is 120 s.
-STEER = {"normal": (330, 236, 200), "reverse": (22, 20, 350)}
+# v0.7.3: the fillers close the run-off's holes at points 330-336 and the counter reached 96; from point 332 for 250 frames it
+# reaches 128 (out/prport/rerun-073/steer.py: thirteen holds).
+STEER = {"normal": (332, 236, 250), "reverse": (22, 20, 350)}
 RETUNE = ("The steer is finely tuned (STEER: one run-off, found by the Task 8 sweep of 35 holds described above it, the only place "
           "where a car stays off the tarmac for 128 logic frames): a change to the drive line, the autopilot, the field or the "
           "walls can move the car off it, and STEER may need a retune by the same sweep before this says anything about facing.")
